@@ -6,8 +6,8 @@
   <title>クアルト (Quarto) | オンライン＆CPU対戦ボードゲーム</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- PeerJS for Serverless P2P Online Multiplayer -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- PeerJS for Serverless P2P Online Multiplayer (defer & fallback safe) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <!-- Google Fonts: Noto Sans JP & Zen Maru Gothic -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,14 +23,73 @@
       --accent-gold: #d97706;
     }
 
+    /* iframe・モバイルブラウザ双方で高さが0にならないための基準設定 */
+    html, body {
+      height: 100%;
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+    }
+
+    @supports (height: 100dvh) {
+      html, body {
+        min-height: 100dvh;
+      }
+    }
+
     body {
       font-family: 'Noto Sans JP', sans-serif;
       background-color: var(--wood-bg);
-      background-image: radial-gradient(#e5d7c6 1px, transparent 1px);
+      background-image: radial-gradient(#e5d7c6 1.2px, transparent 1.2px);
       background-size: 20px 20px;
       color: #2d1e17;
       -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
       user-select: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      z-index: 0;
+    }
+
+    /* スマホでゲームプレイ中は1画面に収めてスクロールを抑制（高さが十分確保できる場合のみ） */
+    @media (max-width: 819px) and (min-height: 520px) {
+      body.in-game {
+        height: 100%;
+        max-height: 100vh;
+        overflow: hidden;
+      }
+      @supports (height: 100dvh) {
+        body.in-game {
+          max-height: 100dvh;
+        }
+      }
+      body.in-game main {
+        overflow: hidden;
+        padding-top: 0.35rem;
+        padding-bottom: 0.35rem;
+      }
+      body.in-game footer {
+        display: none;
+      }
+    }
+
+    /* モバイル・iframe双方で確実に描画される盤面サイズ（clampで最小220px〜最大420pxを保証） */
+    .board-wrapper {
+      width: clamp(220px, min(43vh, 82vw), 420px);
+      max-width: 420px;
+    }
+    @supports (height: 100dvh) {
+      .board-wrapper {
+        width: clamp(220px, min(43dvh, 82vw), 420px);
+      }
+    }
+    @media (min-width: 820px) {
+      .board-wrapper {
+        width: 100%;
+        max-width: 420px;
+      }
     }
 
     .font-title {
@@ -100,26 +159,38 @@
       animation: toastSlide 0.25s ease-out forwards;
     }
 
+    /* スマホでの誤タップ防止用：2段階タップ選択時の強調リング */
+    .piece-candidate {
+      box-shadow: 0 0 0 2.5px #d97706, 0 4px 10px rgba(217, 119, 6, 0.35);
+      background-color: #fef3c7 !important;
+      transform: scale(1.06);
+      z-index: 10;
+    }
+    .cell-candidate {
+      box-shadow: inset 0 0 0 3px #fbbf24, 0 0 12px rgba(251, 191, 36, 0.6) !important;
+      background: radial-gradient(circle at center, #8d5e4e 0%, #633e32 85%) !important;
+    }
+
     /* スクロールバー調整 */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
     }
     ::-webkit-scrollbar-thumb {
-      background: #bcaaa4;
+      background: rgba(93, 64, 55, 0.35);
       border-radius: 9999px;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col justify-between">
+<body>
 
   <!-- ==================== ヘッダー ==================== -->
-  <header class="w-full bg-[#3e2723] text-[#fdf8f3] shadow-md sticky top-0 z-30">
-    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center gap-2.5 cursor-pointer" onclick="app.returnToMenuConfirm()">
-        <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shadow-inner">
+  <header class="w-full bg-[#3e2723] text-[#fdf8f3] shadow-md sticky top-0 z-30 shrink-0">
+    <div class="max-w-5xl mx-auto px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2 cursor-pointer" onclick="app.returnToMenuConfirm()">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shadow-inner">
           <!-- ロゴSVG -->
-          <svg class="w-6 h-6 text-amber-300" viewBox="0 0 32 32" fill="none">
+          <svg class="w-5 h-5 sm:w-6 sm:h-6 text-amber-300" viewBox="0 0 32 32" fill="none">
             <rect x="4" y="4" width="10" height="10" rx="2" fill="currentColor"/>
             <circle cx="23" cy="9" r="5" stroke="currentColor" stroke-width="2.5"/>
             <circle cx="9" cy="23" r="5" fill="currentColor"/>
@@ -127,36 +198,41 @@
           </svg>
         </div>
         <div>
-          <h1 class="font-title text-xl sm:text-2xl font-black tracking-wider leading-none text-amber-50">QUARTO</h1>
-          <p class="text-[10px] sm:text-xs text-amber-200/80 tracking-widest mt-0.5">クアルト・ボードゲーム</p>
+          <h1 class="font-title text-lg sm:text-2xl font-black tracking-wider leading-none text-amber-50">QUARTO</h1>
+          <p class="hidden sm:block text-xs text-amber-200/80 tracking-widest mt-0.5">クアルト・ボードゲーム</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- スマホ誤タップ防止モード切替（2タップ確定） -->
+        <button id="tapConfirmToggleBtn" onclick="app.toggleTapConfirm()" class="px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition text-[11px] sm:text-xs font-bold flex items-center gap-1 border border-white/15" title="モバイル誤タップ防止（2回タップで確定）">
+          <span id="tapConfirmIcon">👆</span>
+          <span id="tapConfirmLabel">1タップ</span>
+        </button>
         <!-- ルール説明ボタン -->
-        <button onclick="app.openRulesModal()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs sm:text-sm font-medium flex items-center gap-1.5 border border-white/15">
+        <button onclick="app.openRulesModal()" class="px-2.5 sm:px-3 py-1.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition text-[11px] sm:text-sm font-medium flex items-center gap-1 border border-white/15">
           <span>📖</span>
           <span>ルール</span>
         </button>
         <!-- サウンド切替ボタン -->
-        <button id="soundToggleBtn" onclick="app.toggleSound()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition border border-white/15" title="効果音 ON/OFF">
-          <span id="soundIcon" class="text-base leading-none">🔊</span>
+        <button id="soundToggleBtn" onclick="app.toggleSound()" class="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition border border-white/15" title="効果音 ON/OFF">
+          <span id="soundIcon" class="text-sm sm:text-base leading-none">🔊</span>
         </button>
       </div>
     </div>
   </header>
 
   <!-- ==================== メインコンテンツ ==================== -->
-  <main class="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col items-center justify-center">
+  <main class="relative z-10 flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6 flex flex-col items-center justify-center">
 
-    <!-- ==================== 1. メニュー画面 ==================== -->
-    <section id="menuScreen" class="w-full max-w-2xl space-y-5">
+    <!-- ==================== 1. タイトル・メニュー画面 ==================== -->
+    <section id="titleScreen" class="w-full max-w-2xl space-y-4 sm:space-y-5 my-auto">
       <!-- ヒーローカード -->
-      <div class="bg-white/90 backdrop-blur rounded-3xl p-6 sm:p-8 shadow-xl border border-amber-900/10 text-center space-y-3">
+      <div class="bg-white/95 backdrop-blur rounded-3xl p-5 sm:p-8 shadow-xl border border-amber-900/15 text-center space-y-2.5 sm:space-y-3">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
           <span>🪵 4つの属性を揃える頭脳戦</span>
         </div>
-        <h2 class="font-title text-2xl sm:text-3xl font-black text-[#3e2723]">
+        <h2 class="font-title text-xl sm:text-3xl font-black text-[#3e2723]">
           相手が選んだコマで、4つ揃えろ！
         </h2>
         <p class="text-xs sm:text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
@@ -165,31 +241,31 @@
       </div>
 
       <!-- ゲームモード選択グリッド -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
 
         <!-- CPU対戦カード -->
-        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 shadow-lg border border-amber-900/10 flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
+        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 shadow-lg border border-amber-900/15 flex flex-col justify-between space-y-4">
+          <div class="space-y-1.5">
             <div class="flex items-center justify-between">
               <span class="text-2xl">🤖</span>
               <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">1人プレイ・暇つぶしに</span>
             </div>
-            <h3 class="font-title text-xl font-black text-[#3e2723]">CPU対戦</h3>
+            <h3 class="font-title text-lg sm:text-xl font-black text-[#3e2723]">CPU対戦</h3>
             <p class="text-xs text-stone-500">AIと1対1で対戦します。まずはここから練習！</p>
           </div>
 
-          <div class="space-y-2.5 pt-2">
+          <div class="space-y-2 pt-1">
             <label class="block text-xs font-bold text-stone-600">強さを選択：</label>
             <div class="grid grid-cols-3 gap-2">
-              <button onclick="app.startCpuGame('easy')" class="py-2.5 px-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-900 border border-emerald-200 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5">
+              <button type="button" onclick="app.startCpuGame('easy')" class="py-2.5 px-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-900 border border-emerald-200 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5 cursor-pointer">
                 <span>🌱 やさしい</span>
                 <span class="text-[10px] font-normal text-emerald-700">入門向け</span>
               </button>
-              <button onclick="app.startCpuGame('normal')" class="py-2.5 px-2 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 border border-amber-300 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5 shadow-sm">
+              <button type="button" onclick="app.startCpuGame('normal')" class="py-2.5 px-2 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 border border-amber-300 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5 shadow-sm cursor-pointer">
                 <span>🔥 ふつう</span>
                 <span class="text-[10px] font-normal text-amber-700">標準AI</span>
               </button>
-              <button onclick="app.startCpuGame('hard')" class="py-2.5 px-2 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-900 border border-rose-200 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5">
+              <button type="button" onclick="app.startCpuGame('hard')" class="py-2.5 px-2 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-900 border border-rose-200 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5 cursor-pointer">
                 <span>👑 つよい</span>
                 <span class="text-[10px] font-normal text-rose-700">先読みAI</span>
               </button>
@@ -198,19 +274,19 @@
         </div>
 
         <!-- 通信対戦 (PeerJS) カード -->
-        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 shadow-lg border border-amber-900/10 flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
+        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 shadow-lg border border-amber-900/15 flex flex-col justify-between space-y-4">
+          <div class="space-y-1.5">
             <div class="flex items-center justify-between">
               <span class="text-2xl">🌐</span>
               <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800">P2P通信・登録不要</span>
             </div>
-            <h3 class="font-title text-xl font-black text-[#3e2723]">オンライン通信対戦</h3>
+            <h3 class="font-title text-lg sm:text-xl font-black text-[#3e2723]">オンライン通信対戦</h3>
             <p class="text-xs text-stone-500">ルームIDや招待URLを友達に送ってすぐに対戦！</p>
           </div>
 
-          <div class="space-y-3 pt-1">
+          <div class="space-y-2.5 pt-1">
             <!-- ホスト作成 -->
-            <button onclick="app.createOnlineRoom()" class="w-full py-2.5 px-4 rounded-2xl bg-[#3e2723] hover:bg-[#4e342e] active:scale-[0.98] text-amber-50 font-bold text-sm shadow transition flex items-center justify-center gap-2">
+            <button type="button" onclick="app.createOnlineRoom()" class="w-full py-2.5 px-4 rounded-2xl bg-[#3e2723] hover:bg-[#4e342e] active:scale-[0.98] text-amber-50 font-bold text-sm shadow transition flex items-center justify-center gap-2 cursor-pointer">
               <span>🏠 ルームを作成する（ホスト）</span>
             </button>
 
@@ -224,7 +300,7 @@
             <div class="flex gap-2">
               <input id="joinRoomInput" type="text" placeholder="ルームIDを入力" maxlength="20"
                 class="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-stone-100 border border-stone-300 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-amber-500" />
-              <button onclick="app.joinOnlineRoom()" class="px-4 py-2 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold text-sm shadow transition shrink-0">
+              <button type="button" onclick="app.joinOnlineRoom()" class="px-4 py-2 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold text-sm shadow transition shrink-0 cursor-pointer">
                 参加
               </button>
             </div>
@@ -233,7 +309,7 @@
       </div>
 
       <!-- ローカル2人対戦 & オプション -->
-      <div class="bg-white/85 rounded-3xl p-4 sm:p-5 shadow border border-amber-900/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="bg-white/95 rounded-3xl p-4 sm:p-5 shadow border border-amber-900/15 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <span class="text-2xl">👥</span>
           <div>
@@ -241,13 +317,13 @@
             <p class="text-xs text-stone-500">隣にいる友達や家族と1画面で対戦します</p>
           </div>
         </div>
-        <button onclick="app.startLocalGame()" class="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 active:scale-95 text-stone-800 font-bold text-xs sm:text-sm transition shrink-0">
+        <button type="button" onclick="app.startLocalGame()" class="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 active:scale-95 text-stone-800 font-bold text-xs sm:text-sm transition shrink-0 cursor-pointer">
           2人で遊ぶ
         </button>
       </div>
 
       <!-- 勝利判定ルール設定 -->
-      <div class="bg-amber-50/90 rounded-2xl px-4 py-3 border border-amber-200/80 flex items-center justify-between gap-3">
+      <div class="bg-amber-50/95 rounded-2xl px-4 py-3 border border-amber-200 flex items-center justify-between gap-3">
         <div>
           <p class="text-xs font-bold text-amber-950">🏆 自動クアルト判定（おすすめ）</p>
           <p class="text-[11px] text-amber-800">4つ揃った瞬間に自動で勝利とします（OFFにすると「クアルト！」ボタン宣言が必要になります）</p>
@@ -260,7 +336,7 @@
     </section>
 
     <!-- ==================== 2. 通信待機ロビー画面 ==================== -->
-    <section id="lobbyScreen" class="hidden w-full max-w-md bg-white/95 rounded-3xl p-6 sm:p-8 shadow-xl border border-amber-900/10 text-center space-y-5">
+    <section id="lobbyScreen" class="hidden w-full max-w-md bg-white/95 rounded-3xl p-6 sm:p-8 shadow-xl border border-amber-900/15 text-center space-y-5 my-auto">
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-100 text-sky-900 text-xs font-bold">
         <span class="w-2 h-2 rounded-full bg-sky-500 animate-ping"></span>
         <span id="lobbyStatusText">接続準備中...</span>
@@ -281,84 +357,89 @@
         </div>
 
         <div class="grid grid-cols-2 gap-2 pt-1">
-          <button onclick="app.copyRoomId()" class="py-2 px-3 rounded-xl bg-white hover:bg-stone-50 active:scale-95 border border-stone-300 text-xs font-bold text-stone-700 shadow-sm transition flex items-center justify-center gap-1.5">
+          <button type="button" onclick="app.copyRoomId()" class="py-2 px-3 rounded-xl bg-white hover:bg-stone-50 active:scale-95 border border-stone-300 text-xs font-bold text-stone-700 shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer">
             <span>📋 IDをコピー</span>
           </button>
-          <button onclick="app.copyShareUrl()" class="py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-xs font-bold text-white shadow-sm transition flex items-center justify-center gap-1.5">
+          <button type="button" onclick="app.copyShareUrl()" class="py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-xs font-bold text-white shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer">
             <span>🔗 招待URLコピー</span>
           </button>
         </div>
       </div>
 
-      <button onclick="app.cancelLobby()" class="w-full py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-bold text-sm transition">
+      <button type="button" onclick="app.cancelLobby()" class="w-full py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-bold text-sm transition cursor-pointer">
         キャンセルして戻る
       </button>
     </section>
 
     <!-- ==================== 3. ゲームプレイ画面 ==================== -->
-    <section id="gameScreen" class="hidden w-full max-w-5xl space-y-3 sm:space-y-4">
+    <section id="gameScreen" class="hidden w-full max-w-5xl flex-1 flex flex-col justify-between min-[820px]:justify-center gap-1.5 sm:gap-3">
 
-      <!-- 上部ステータスバー（対戦モード・通信状態・メニューへ戻る） -->
-      <div class="bg-white/90 rounded-2xl px-3.5 py-2.5 shadow-sm border border-amber-900/10 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span id="modeBadge" class="px-2.5 py-1 rounded-xl bg-[#3e2723] text-amber-50 text-xs font-bold">
-            CPU対戦 (ふつう)
-          </span>
-          <span id="onlineStatusBadge" class="hidden px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span id="onlineStatusLabel">接続完了</span>
-          </span>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <!-- クイックスタンプボタン（オンライン対戦時のみ表示） -->
-          <div id="quickChatBar" class="hidden flex items-center gap-1">
-            <button onclick="app.sendEmote('よろしく！👋')" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-bold border border-sky-200 active:scale-95 transition">よろしく！</button>
-            <button onclick="app.sendEmote('いい手だね👏')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200 active:scale-95 transition">いい手！</button>
-            <button onclick="app.sendEmote('うーん、迷う🤔')" class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold border border-stone-200 active:scale-95 transition hidden sm:inline-block">迷う🤔</button>
-            <button onclick="app.sendEmote('参りました！🙇')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs font-bold border border-rose-200 active:scale-95 transition">参った！</button>
+      <!-- 上部ステータスバー＋ターン指示バナー -->
+      <div class="flex flex-col gap-1.5 shrink-0">
+        <!-- モード＆クイックチャット＆終了バー -->
+        <div class="bg-white/95 rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-sm border border-amber-900/15 flex items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span id="modeBadge" class="px-2 py-0.5 rounded-lg bg-[#3e2723] text-amber-50 text-[11px] sm:text-xs font-bold truncate">
+              🤖 CPU対戦 (ふつう)
+            </span>
+            <span id="onlineStatusBadge" class="hidden px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] sm:text-xs font-bold flex items-center gap-1 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span id="onlineStatusLabel">接続中</span>
+            </span>
           </div>
 
-          <button onclick="app.returnToMenuConfirm()" class="px-3 py-1 rounded-xl bg-stone-200/80 hover:bg-stone-300 text-stone-700 text-xs font-bold transition">
-            終了
+          <div class="flex items-center gap-1 shrink-0">
+            <!-- クイックスタンプボタン（オンライン対戦時のみ表示） -->
+            <div id="quickChatBar" class="hidden flex items-center gap-1">
+              <button type="button" onclick="app.sendEmote('よろしく！👋')" class="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 text-[10px] sm:text-xs font-bold border border-sky-200 active:scale-95 transition">よろしく</button>
+              <button type="button" onclick="app.sendEmote('いい手だね👏')" class="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] sm:text-xs font-bold border border-amber-200 active:scale-95 transition">いい手！</button>
+              <button type="button" onclick="app.sendEmote('うーん、迷う🤔')" class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold border border-stone-200 active:scale-95 transition hidden sm:inline-block">迷う🤔</button>
+              <button type="button" onclick="app.sendEmote('参りました！🙇')" class="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 text-[10px] sm:text-xs font-bold border border-rose-200 active:scale-95 transition">参った！</button>
+            </div>
+
+            <button type="button" onclick="app.returnToMenuConfirm()" class="px-2.5 py-1 rounded-lg sm:rounded-xl bg-stone-200/90 hover:bg-stone-300 text-stone-700 text-[11px] sm:text-xs font-bold transition cursor-pointer">
+              終了
+            </button>
+          </div>
+        </div>
+
+        <!-- ターン指示バナー -->
+        <div id="turnBanner" class="rounded-xl sm:rounded-2xl px-2.5 sm:px-4 py-1.5 sm:py-3 shadow-sm border transition-colors duration-300 flex items-center justify-between gap-2 bg-amber-50 border-amber-300">
+          <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div id="turnAvatar" class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-amber-600 text-white font-black flex items-center justify-center text-sm sm:text-lg shadow shrink-0">
+              👤
+            </div>
+            <div class="min-w-0">
+              <div id="turnTitle" class="font-title text-xs sm:text-lg font-black text-[#3e2723] leading-tight truncate">
+                あなたの番です
+              </div>
+              <div id="turnInstruction" class="text-[11px] sm:text-sm font-medium text-amber-900 leading-tight truncate">
+                相手に渡すコマを1つ選んでください
+              </div>
+            </div>
+          </div>
+
+          <!-- 手動クアルト宣言ボタン -->
+          <button type="button" id="declareQuartoBtn" onclick="app.declareQuarto()" class="hidden px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-title font-black text-xs sm:text-base shadow-md animate-bounce active:scale-95 transition shrink-0 cursor-pointer">
+            🎉 クアルト！
           </button>
         </div>
       </div>
 
-      <!-- ターン指示バナー -->
-      <div id="turnBanner" class="rounded-2xl p-3 sm:p-4 shadow-md border transition-colors duration-300 flex flex-col sm:flex-row items-center justify-between gap-2 bg-amber-50 border-amber-300">
-        <div class="flex items-center gap-3 text-center sm:text-left">
-          <div id="turnAvatar" class="w-10 h-10 rounded-2xl bg-amber-600 text-white font-black flex items-center justify-center text-lg shadow shrink-0">
-            👤
-          </div>
-          <div>
-            <div id="turnTitle" class="font-title text-base sm:text-lg font-black text-[#3e2723]">
-              あなたの番です
-            </div>
-            <div id="turnInstruction" class="text-xs sm:text-sm font-medium text-amber-900">
-              相手に渡すコマを1つ選んでください
+      <!-- メインゲームエリア（モバイル：縦1画面収容レイアウト / デスクトップ 820px以上：左右2カラム） -->
+      <div class="flex-1 min-h-0 flex flex-col min-[820px]:grid min-[820px]:grid-cols-12 gap-2 sm:gap-5 items-center min-[820px]:items-start justify-between min-[820px]:justify-center">
+
+        <!-- カラム1：4x4 ボード -->
+        <div class="min-[820px]:col-span-6 flex flex-col items-center justify-center shrink-0">
+          <div class="board-wrapper">
+            <div class="quarto-board w-full aspect-square rounded-2xl sm:rounded-3xl p-2 sm:p-4 grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-3 relative">
+              <!-- JSで16マスを生成 -->
+              <div id="boardGrid" class="contents"></div>
             </div>
           </div>
-        </div>
 
-        <!-- 手動クアルト宣言ボタン（自動判定OFF時、または勝利条件達成時に強調） -->
-        <button id="declareQuartoBtn" onclick="app.declareQuarto()" class="hidden px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-title font-black text-sm sm:text-base shadow-lg animate-bounce active:scale-95 transition">
-          🎉 クアルト宣言！ (QUARTO!)
-        </button>
-      </div>
-
-      <!-- メインゲームエリア（左：4x4ボード / 右：手持ちコマ＆コマプール） -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-
-        <!-- 左カラム：4x4 ボード -->
-        <div class="lg:col-span-6 flex flex-col items-center">
-          <div class="quarto-board w-full max-w-[380px] sm:max-w-[420px] aspect-square rounded-3xl p-3 sm:p-4 grid grid-cols-4 grid-rows-4 gap-2.5 sm:gap-3 relative">
-            <!-- JSで16マスを生成 -->
-            <div id="boardGrid" class="contents"></div>
-          </div>
-
-          <!-- 凡例ガイド（コマの見分け方） -->
-          <div class="mt-3 w-full max-w-[420px] bg-white/80 rounded-2xl px-3.5 py-2 border border-amber-900/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-stone-600">
+          <!-- 凡例ガイド（デスクトップ・タブレット向け表示） -->
+          <div class="hidden min-[820px]:flex mt-3 w-full max-w-[420px] bg-white/90 rounded-2xl px-3.5 py-2 border border-amber-900/15 flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-stone-600">
             <span class="font-bold text-stone-800">4つの特徴:</span>
             <span>① <b>色</b>(白木/黒木)</span>
             <span>② <b>高さ</b>(高/低)</span>
@@ -367,41 +448,42 @@
           </div>
         </div>
 
-        <!-- 右カラム：選択中のコマ ＆ 残りのコマ一覧 -->
-        <div class="lg:col-span-6 space-y-3 sm:space-y-4">
+        <!-- カラム2：選択中のコマ ＆ 残りのコマ一覧 -->
+        <div class="w-full min-[820px]:col-span-6 flex flex-col gap-1.5 sm:gap-3.5 shrink-0">
 
-          <!-- 現在渡されているコマ（配置待ちエリア） -->
-          <div class="bg-white/95 rounded-3xl p-4 shadow-md border border-amber-900/10 flex items-center justify-between gap-4">
-            <div class="space-y-1">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
-                盤面に置くコマ
-              </span>
-              <h4 id="activePieceTitle" class="font-bold text-sm sm:text-base text-stone-800 pt-0.5">
-                まだ選ばれていません
-              </h4>
-              <div id="activePieceTags" class="flex flex-wrap gap-1 pt-0.5">
-                <span class="text-xs text-stone-400">下のリストからコマを選択してください</span>
+          <!-- 現在渡されているコマ -->
+          <div class="bg-white/95 rounded-2xl sm:rounded-3xl px-3 py-1.5 sm:p-4 shadow-sm border border-amber-900/15 flex items-center justify-between gap-2.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
+                  渡されたコマ
+                </span>
+                <h4 id="activePieceTitle" class="font-bold text-xs sm:text-base text-stone-800 truncate">
+                  コマ選択待ち
+                </h4>
+              </div>
+              <div id="activePieceTags" class="flex flex-wrap gap-1 mt-1">
+                <span class="text-[10px] sm:text-xs text-stone-400">下のトレイから選択</span>
               </div>
             </div>
 
             <!-- 選択中コマのプレビュー枠 -->
-            <div id="activePieceSlot" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-stone-100 border-2 border-dashed border-stone-300 flex items-center justify-center shrink-0">
-              <span class="text-xs text-stone-400 font-bold">EMPTY</span>
+            <div id="activePieceSlot" class="w-12 h-12 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl bg-stone-100 border-2 border-dashed border-stone-300 flex items-center justify-center shrink-0">
+              <span class="text-[10px] sm:text-xs text-stone-400 font-bold">EMPTY</span>
             </div>
           </div>
 
-          <!-- 残りのコマ一覧（16個プール） -->
-          <div class="bg-white/95 rounded-3xl p-4 shadow-md border border-amber-900/10 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h4 class="font-bold text-xs sm:text-sm text-[#3e2723] flex items-center gap-1.5">
-                <span>🧩 残りのコマ</span>
-                <span id="remainingCountBadge" class="px-2 py-0.5 rounded-full bg-stone-200 text-stone-700 text-xs font-mono">16</span>
+          <!-- 残りのコマ一覧（モバイル：8列×2行 / デスクトップ：4列×4行） -->
+          <div class="bg-white/95 rounded-2xl sm:rounded-3xl p-2 sm:p-4 shadow-sm border border-amber-900/15 space-y-1 sm:space-y-2.5">
+            <div class="flex items-center justify-between px-0.5">
+              <h4 class="font-bold text-[11px] sm:text-sm text-[#3e2723] flex items-center gap-1.5">
+                <span>🧩 残りコマ一覧</span>
+                <span id="remainingCountBadge" class="px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-700 text-[10px] sm:text-xs font-mono">16</span>
               </h4>
-              <span id="hoverAttrPreview" class="text-[11px] font-bold text-amber-800 h-4"></span>
+              <span id="hoverAttrPreview" class="text-[10px] sm:text-[11px] font-bold text-amber-800 truncate max-w-[55%] text-right"></span>
             </div>
 
-            <!-- 8列x2行 または 4列x4行 レスポンシブグリッド -->
-            <div id="piecePoolGrid" class="grid grid-cols-4 sm:grid-cols-8 lg:grid-cols-4 gap-2">
+            <div id="piecePoolGrid" class="grid grid-cols-8 min-[820px]:grid-cols-4 gap-1 sm:gap-2">
               <!-- JSで16個のコマスロットを生成 -->
             </div>
           </div>
@@ -409,11 +491,11 @@
         </div>
       </div>
 
-      <!-- 勝敗リザルトバナー（ゲーム終了時に表示） -->
-      <div id="resultPanel" class="hidden bg-gradient-to-br from-[#3e2723] to-[#261613] text-amber-50 rounded-3xl p-5 sm:p-6 shadow-2xl border-2 border-amber-400/60 text-center space-y-4">
-        <div class="space-y-1">
-          <div id="resultEmoji" class="text-4xl">🏆</div>
-          <h3 id="resultHeadline" class="font-title text-2xl sm:text-3xl font-black text-amber-300">
+      <!-- 勝敗リザルトバナー -->
+      <div id="resultPanel" class="hidden fixed min-[820px]:static inset-x-3 bottom-3 min-[820px]:inset-auto z-40 bg-gradient-to-br from-[#3e2723] to-[#261613] text-amber-50 rounded-3xl p-4 sm:p-6 shadow-2xl border-2 border-amber-400/70 text-center space-y-3 sm:space-y-4">
+        <div class="space-y-0.5 sm:space-y-1">
+          <div id="resultEmoji" class="text-3xl sm:text-4xl">🏆</div>
+          <h3 id="resultHeadline" class="font-title text-xl sm:text-3xl font-black text-amber-300">
             クアルト！あなたの勝利！
           </h3>
           <p id="resultSubtext" class="text-xs sm:text-sm text-amber-100/90">
@@ -421,12 +503,12 @@
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <button id="rematchBtn" onclick="app.requestRematch()" class="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-[#2d1e17] font-black text-sm shadow-lg transition">
+        <div class="flex items-center justify-center gap-2.5 pt-0.5">
+          <button type="button" id="rematchBtn" onclick="app.requestRematch()" class="px-5 py-2.5 sm:py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-[#2d1e17] font-black text-xs sm:text-sm shadow-lg transition cursor-pointer">
             🔄 もう一戦する
           </button>
-          <button onclick="app.returnToMenu()" class="px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-bold text-sm transition">
-            🏠 タイトルへ戻る
+          <button type="button" onclick="app.returnToMenu()" class="px-4 py-2.5 sm:py-3 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-bold text-xs sm:text-sm transition cursor-pointer">
+            🏠 タイトルへ
           </button>
         </div>
         <p id="rematchStatusText" class="hidden text-xs text-amber-300 font-bold animate-pulse">
@@ -438,7 +520,7 @@
   </main>
 
   <!-- ==================== フッター ==================== -->
-  <footer class="w-full text-center py-3 text-[11px] text-stone-500">
+  <footer class="relative z-10 w-full text-center py-3 text-[11px] text-stone-500 shrink-0">
     <p>Quarto Board Game Web Edition — Built for GitHub Pages (PeerJS P2P &amp; AI)</p>
   </footer>
 
@@ -446,11 +528,11 @@
   <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- ==================== ルール説明モーダル ==================== -->
-  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) app.closeRulesModal()">
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) app.closeRulesModal()">
     <div class="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-stone-800">
       <div class="flex items-center justify-between border-b border-stone-200 pb-3">
         <h3 class="font-title text-xl font-black text-[#3e2723]">📖 クアルト (Quarto) のルール</h3>
-        <button onclick="app.closeRulesModal()" class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600">✕</button>
+        <button type="button" onclick="app.closeRulesModal()" class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600 cursor-pointer">✕</button>
       </div>
 
       <div class="space-y-3 text-xs sm:text-sm leading-relaxed">
@@ -480,22 +562,22 @@
         </div>
       </div>
 
-      <button onclick="app.closeRulesModal()" class="w-full py-3 rounded-2xl bg-[#3e2723] text-amber-50 font-bold text-sm hover:bg-[#4e342e] transition">
+      <button type="button" onclick="app.closeRulesModal()" class="w-full py-3 rounded-2xl bg-[#3e2723] text-amber-50 font-bold text-sm hover:bg-[#4e342e] transition cursor-pointer">
         わかった！
       </button>
     </div>
   </div>
 
   <!-- ==================== 確認ダイアログモーダル（alert/confirm代替） ==================== -->
-  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
       <h4 id="confirmTitle" class="font-title text-lg font-black text-[#3e2723]">確認</h4>
       <p id="confirmMessage" class="text-xs sm:text-sm text-stone-600">対戦を終了してメニューに戻りますか？</p>
       <div class="grid grid-cols-2 gap-2.5 pt-2">
-        <button id="confirmCancelBtn" class="py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-sm transition">
+        <button type="button" id="confirmCancelBtn" class="py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-sm transition cursor-pointer">
           キャンセル
         </button>
-        <button id="confirmOkBtn" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition">
+        <button type="button" id="confirmOkBtn" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition cursor-pointer">
           戻る
         </button>
       </div>
@@ -523,7 +605,6 @@
         }
       }
 
-      // 木のコマを選択・配置する心地よい打鍵音
       playWoodClick(pitch = 1.0) {
         if (this.muted) return;
         try {
@@ -547,7 +628,6 @@
         } catch (e) {}
       }
 
-      // 通信接続・通知音
       playNotify() {
         if (this.muted) return;
         try {
@@ -569,14 +649,13 @@
         } catch (e) {}
       }
 
-      // クアルト勝利ファンファーレ
       playWin() {
         if (this.muted) return;
         try {
           this.init();
           if (!this.ctx) return;
           const now = this.ctx.currentTime;
-          const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+          const notes = [523.25, 659.25, 783.99, 1046.50];
           notes.forEach((freq, i) => {
             const osc = this.ctx.createOscillator();
             const gain = this.ctx.createGain();
@@ -600,11 +679,6 @@
       constructor() {
         this.sound = new SoundEngine();
 
-        // 16個のコマ定義（0〜15の4ビット整数）
-        // bit 0 (1): 0=白木(Light), 1=黒木(Dark)
-        // bit 1 (2): 0=低い(Short), 1=高い(Tall)
-        // bit 2 (4): 0=丸(Round),   1=四角(Square)
-        // bit 3 (8): 0=穴なし(Solid), 1=穴あり(Hollow)
         this.ALL_PIECES = Array.from({ length: 16 }, (_, id) => ({
           id,
           isDark: Boolean(id & 1),
@@ -613,29 +687,28 @@
           isHollow: Boolean(id & 8),
         }));
 
-        // 4x4盤面の全10本の勝利ライン（横4・縦4・斜め2）
         this.WIN_LINES = [
-          [0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14, 15], // 横
-          [0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15], // 縦
-          [0, 5, 10, 15], [3, 6, 9, 12] // 斜め
+          [0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14, 15],
+          [0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15],
+          [0, 5, 10, 15], [3, 6, 9, 12]
         ];
 
-        // ゲーム設定
         this.autoQuarto = true;
+        this.requireDoubleTapConfirm = false;
+        this.pendingPieceCandidate = null;
+        this.pendingCellCandidate = null;
 
-        // ゲーム状態
-        this.mode = null; // 'cpu' | 'local' | 'online'
-        this.cpuLevel = 'normal'; // 'easy' | 'normal' | 'hard'
-        this.board = Array(16).fill(null); // null または pieceId (0..15)
-        this.selectedPiece = null; // 現在相手に渡されているコマID
-        this.phase = 'SELECT_PIECE'; // 'SELECT_PIECE' | 'PLACE_PIECE' | 'GAME_OVER'
-        this.currentPlayer = 0; // 0: Player 1 (あなた / ホスト), 1: Player 2 (CPU / 相手 / ゲスト)
-        this.myPlayerIndex = 0; // オンライン時はホスト=0, ゲスト=1
+        this.mode = null;
+        this.cpuLevel = 'normal';
+        this.board = Array(16).fill(null);
+        this.selectedPiece = null;
+        this.phase = 'SELECT_PIECE';
+        this.currentPlayer = 0;
+        this.myPlayerIndex = 0;
         this.winningLine = null;
         this.winningAttributes = [];
         this.cpuTimer = null;
 
-        // PeerJS 通信状態
         this.peer = null;
         this.conn = null;
         this.roomId = '';
@@ -643,12 +716,15 @@
         this.rematchRequestedByMe = false;
         this.rematchRequestedByPeer = false;
 
+        this.init();
+      }
+
+      init() {
+        // 初期画面としてタイトル画面を確実に表示
+        this.switchScreen('titleScreen');
         this.initUrlParams();
       }
 
-      /**
-       * URLパラメータ (?room=XXXX) がある場合は自動入力＆参加準備
-       */
       initUrlParams() {
         try {
           const params = new URLSearchParams(window.location.search);
@@ -663,17 +739,15 @@
       }
 
       /* =================================================================
-         SVG コマ描画ヘルパー（4属性が一目で直感的に分かるデザイン）
+         SVG コマ描画ヘルパー
       ================================================================= */
       renderPieceSVG(pieceId, sizeClass = 'w-12 h-12') {
         const p = this.ALL_PIECES[pieceId];
-        // 色: 白木(メープル調) vs 黒木(ウォルナット調)
         const fillMain = p.isDark ? '#3e2723' : '#f3d5b5';
         const fillTop = p.isDark ? '#5d4037' : '#fae1c3';
         const strokeColor = p.isDark ? '#1b0f0c' : '#8d6e63';
         const holeColor = p.isDark ? '#1a0e0b' : '#6d4c41';
 
-        // 高さ: 高い(Tall)は大きく縦長バッジ付き、低い(Short)はコンパクト
         const scale = p.isTall ? 1.0 : 0.74;
         const heightBadge = p.isTall
           ? `<text x="50" y="95" text-anchor="middle" font-size="13" font-weight="900" fill="${p.isDark ? '#fde68a' : '#5d4037'}">高</text>`
@@ -681,7 +755,6 @@
 
         let shapeSvg = '';
         if (p.isSquare) {
-          // 四角コマ（立体風ベベル付き）
           shapeSvg = `
             <g transform="translate(50, 44) scale(${scale}) translate(-50, -44)">
               <rect x="16" y="14" width="68" height="64" rx="10" fill="${fillMain}" stroke="${strokeColor}" stroke-width="4"/>
@@ -690,7 +763,6 @@
             </g>
           `;
         } else {
-          // 丸コマ（立体風リング付き）
           shapeSvg = `
             <g transform="translate(50, 44) scale(${scale}) translate(-50, -44)">
               <circle cx="50" cy="46" r="34" fill="${fillMain}" stroke="${strokeColor}" stroke-width="4"/>
@@ -759,12 +831,15 @@
         this.winningAttributes = [];
         this.rematchRequestedByMe = false;
         this.rematchRequestedByPeer = false;
+        this.pendingPieceCandidate = null;
+        this.pendingCellCandidate = null;
 
         document.getElementById('resultPanel').classList.add('hidden');
         document.getElementById('rematchStatusText').classList.add('hidden');
         const rematchBtn = document.getElementById('rematchBtn');
         rematchBtn.disabled = false;
         rematchBtn.classList.remove('opacity-50');
+        rematchBtn.textContent = '🔄 もう一戦する';
 
         this.renderAll();
         this.checkCpuTurn();
@@ -783,6 +858,10 @@
       }
 
       createOnlineRoom() {
+        if (typeof Peer === 'undefined') {
+          this.showToast('通信ライブラリ(PeerJS)を読み込めませんでした。オフライン環境または通信制限中です。', 'error');
+          return;
+        }
         this.sound.playWoodClick(1.1);
         this.cleanupPeer();
 
@@ -795,7 +874,13 @@
         document.getElementById('displayRoomId').textContent = this.roomId;
 
         const peerId = `quarto-ghpages-${this.roomId}`;
-        this.peer = new Peer(peerId);
+        try {
+          this.peer = new Peer(peerId);
+        } catch (e) {
+          this.showToast('通信の初期化に失敗しました。', 'error');
+          this.cancelLobby();
+          return;
+        }
 
         this.peer.on('open', () => {
           document.getElementById('lobbyStatusText').textContent = '待機中（相手の参加待ち）';
@@ -813,8 +898,7 @@
 
         this.peer.on('error', (err) => {
           console.error('PeerJS Host Error:', err);
-          if (err.type === 'unavailable-id') {
-            // ID衝突時は再生成
+          if (err && err.type === 'unavailable-id') {
             this.createOnlineRoom();
           } else {
             this.showToast('通信エラーが発生しました。再試行してください。', 'error');
@@ -824,6 +908,10 @@
       }
 
       joinOnlineRoom() {
+        if (typeof Peer === 'undefined') {
+          this.showToast('通信ライブラリ(PeerJS)を読み込めませんでした。', 'error');
+          return;
+        }
         const input = document.getElementById('joinRoomInput');
         const rawId = (input.value || '').trim().toUpperCase();
         if (!rawId) {
@@ -842,7 +930,13 @@
         document.getElementById('lobbyStatusText').textContent = `ルーム「${this.roomId}」へ接続中...`;
         document.getElementById('displayRoomId').textContent = this.roomId;
 
-        this.peer = new Peer();
+        try {
+          this.peer = new Peer();
+        } catch (e) {
+          this.showToast('通信の初期化に失敗しました。', 'error');
+          this.cancelLobby();
+          return;
+        }
 
         this.peer.on('open', () => {
           const targetPeerId = `quarto-ghpages-${this.roomId}`;
@@ -908,7 +1002,6 @@
             this.rematchRequestedByPeer = true;
             this.sound.playNotify();
             if (this.rematchRequestedByMe) {
-              // 両者合意でリマッチ開始（先攻後攻を入れ替え）
               const nextStarter = (this.currentPlayer === 0) ? 1 : 0;
               this.sendPeerData({ type: 'REMATCH_START', starter: nextStarter });
               this.resetGameState(nextStarter);
@@ -942,7 +1035,7 @@
 
       cancelLobby() {
         this.cleanupPeer();
-        this.switchScreen('menuScreen');
+        this.switchScreen('titleScreen');
       }
 
       cleanupPeer() {
@@ -1006,14 +1099,25 @@
         }
         if (this.board.includes(pieceId)) return;
 
+        if (this.requireDoubleTapConfirm && this.pendingPieceCandidate !== pieceId) {
+          this.sound.playWoodClick(1.3);
+          this.pendingPieceCandidate = pieceId;
+          const attrs = this.getPieceAttributeLabels(pieceId).join('・');
+          document.getElementById('hoverAttrPreview').textContent = `選択中: [${attrs}] もう一度タップで決定`;
+          this.renderPiecePool();
+          return;
+        }
+
+        this.pendingPieceCandidate = null;
         this.executeSelectPiece(pieceId, true);
       }
 
       executeSelectPiece(pieceId, isLocalAction) {
         this.sound.playWoodClick(1.15);
+        this.pendingPieceCandidate = null;
+        this.pendingCellCandidate = null;
         this.selectedPiece = pieceId;
         this.phase = 'PLACE_PIECE';
-        // コマを渡すので手番が相手に移る
         this.currentPlayer = 1 - this.currentPlayer;
 
         if (isLocalAction && this.mode === 'online') {
@@ -1032,11 +1136,21 @@
         }
         if (this.board[cellIndex] !== null) return;
 
+        if (this.requireDoubleTapConfirm && this.pendingCellCandidate !== cellIndex) {
+          this.sound.playWoodClick(1.3);
+          this.pendingCellCandidate = cellIndex;
+          this.renderBoard();
+          return;
+        }
+
+        this.pendingCellCandidate = null;
         this.executePlacePiece(cellIndex, true);
       }
 
       executePlacePiece(cellIndex, isLocalAction) {
         this.sound.playWoodClick(0.9);
+        this.pendingPieceCandidate = null;
+        this.pendingCellCandidate = null;
         this.board[cellIndex] = this.selectedPiece;
         this.selectedPiece = null;
 
@@ -1044,14 +1158,12 @@
           this.sendPeerData({ type: 'PLACE_PIECE', cellIndex });
         }
 
-        // クアルト成立チェック
         const winResult = this.evaluateBoardWin(this.board);
         if (winResult && this.autoQuarto) {
           this.finishGameWithWin(this.currentPlayer, winResult);
           return;
         }
 
-        // 16マスすべて埋まって引き分けの場合
         if (!this.board.includes(null)) {
           if (winResult) {
             this.finishGameWithWin(this.currentPlayer, winResult);
@@ -1061,7 +1173,6 @@
           return;
         }
 
-        // 次のフェーズ：置いたプレイヤーが「次に相手に渡すコマ」を選ぶ
         this.phase = 'SELECT_PIECE';
         this.renderAll();
         this.checkCpuTurn();
@@ -1087,7 +1198,7 @@
       }
 
       /* =================================================================
-         クアルト勝利判定アルゴリズム（ビット演算による高速判定）
+         クアルト勝利判定アルゴリズム
       ================================================================= */
       evaluateBoardWin(boardState) {
         for (const line of this.WIN_LINES) {
@@ -1098,9 +1209,7 @@
 
           if (p0 === null || p1 === null || p2 === null || p3 === null) continue;
 
-          // 全員が 1 を持つビット
           const allOnes = p0 & p1 & p2 & p3;
-          // 全員が 0 を持つビット（下位4ビットマスク 0b1111 = 15）
           const allZeros = (~p0 & ~p1 & ~p2 & ~p3) & 15;
           const commonMask = allOnes | allZeros;
 
@@ -1166,7 +1275,6 @@
       requestRematch() {
         this.sound.playWoodClick(1.1);
         if (this.mode === 'cpu' || this.mode === 'local') {
-          // 先攻後攻を入れ替えて再戦
           const nextStarter = Math.random() < 0.5 ? 0 : 1;
           this.resetGameState(nextStarter);
           return;
@@ -1190,7 +1298,7 @@
       }
 
       /* =================================================================
-         CPU 思考ルーチン (やさしい / ふつう / つよい)
+         CPU 思考ルーチン
       ================================================================= */
       checkCpuTurn() {
         if (this.mode !== 'cpu' || this.phase === 'GAME_OVER') return;
@@ -1225,12 +1333,10 @@
         return avail;
       }
 
-      // CPUの配置マス決定
       computeCpuPlaceMove() {
         const emptyCells = this.getEmptyCells(this.board);
         const piece = this.selectedPiece;
 
-        // 1. 即勝ちできるマスがあれば最優先で置く（全難易度共通、ただしやさしいは50%で見逃す）
         for (const cell of emptyCells) {
           const testBoard = [...this.board];
           testBoard[cell] = piece;
@@ -1245,7 +1351,6 @@
           return emptyCells[Math.floor(Math.random() * emptyCells.length)];
         }
 
-        // ふつう・つよい：各空きマスに置いた後、「相手に安全なコマを渡せるか」を評価
         let bestScore = -Infinity;
         let candidates = [];
 
@@ -1254,7 +1359,6 @@
           testBoard[cell] = piece;
           const remainingPieces = this.getAvailablePieces(testBoard);
 
-          // このマスに置いた後、相手が即勝ちしないコマが何個残っているかカウント
           let safePiecesCount = 0;
           for (const nextP of remainingPieces) {
             if (!this.canWinImmediately(testBoard, nextP)) {
@@ -1262,14 +1366,12 @@
             }
           }
 
-          // 中央4マスや角の戦略的ボーナス（つよいモード）
           let positionalBonus = 0;
           if (this.cpuLevel === 'hard') {
             if ([5, 6, 9, 10].includes(cell)) positionalBonus += 0.3;
             positionalBonus += this.evaluateBoardHeuristic(testBoard) * 0.2;
           }
 
-          // 安全なコマが1つも残らない手（必敗手）は大きく減点
           const score = (safePiecesCount === 0 && remainingPieces.length > 0 ? -100 : safePiecesCount * 2) + positionalBonus;
 
           if (score > bestScore) {
@@ -1283,7 +1385,6 @@
         return candidates[Math.floor(Math.random() * candidates.length)];
       }
 
-      // CPUの「相手に渡すコマ」決定
       computeCpuSelectMove() {
         const available = this.getAvailablePieces(this.board);
         if (available.length === 1) return available[0];
@@ -1292,7 +1393,6 @@
           return available[Math.floor(Math.random() * available.length)];
         }
 
-        // 相手が即勝ちしてしまう危険コマを除外
         const safePieces = available.filter(p => !this.canWinImmediately(this.board, p));
         const pool = safePieces.length > 0 ? safePieces : available;
 
@@ -1300,7 +1400,6 @@
           return pool[Math.floor(Math.random() * pool.length)];
         }
 
-        // つよい（Hard）：2手先評価（相手がどこに置いてもこちらに有利な盤面になりやすいコマを選ぶ）
         let bestPiece = pool[0];
         let bestMinOutcome = -Infinity;
 
@@ -1308,13 +1407,11 @@
           const emptyCells = this.getEmptyCells(this.board);
           let worstCaseForCpu = Infinity;
 
-          // 相手が取りうる最善の配置をシミュレート
           const sampleCells = emptyCells.length > 8 ? emptyCells.slice(0, 8) : emptyCells;
           for (const cell of sampleCells) {
             const nextBoard = [...this.board];
             nextBoard[cell] = p;
             const nextAvail = this.getAvailablePieces(nextBoard);
-            // 次の自分のターンで即勝ちできるコマが残っているか
             let winningOptions = 0;
             for (const myNextP of nextAvail) {
               if (this.canWinImmediately(nextBoard, myNextP)) winningOptions++;
@@ -1345,7 +1442,6 @@
         return false;
       }
 
-      // 盤面上の「リーチ（3つ共通属性＋1空きマス）」の数を数えるヒューリスティック関数
       evaluateBoardHeuristic(boardState) {
         let threats = 0;
         for (const line of this.WIN_LINES) {
@@ -1378,18 +1474,21 @@
         for (let i = 0; i < 16; i++) {
           const pieceId = this.board[i];
           const isWinCell = this.winningLine && this.winningLine.includes(i);
+          const isCandidateCell = (this.pendingCellCandidate === i);
 
           const cell = document.createElement('button');
           cell.type = 'button';
-          cell.className = `quarto-cell rounded-2xl flex items-center justify-center relative focus:outline-none ${
+          cell.className = `quarto-cell rounded-xl sm:rounded-2xl flex items-center justify-center relative focus:outline-none ${
             pieceId === null && canPlaceNow ? 'can-place cursor-pointer' : 'cursor-default'
-          } ${isWinCell ? 'winning-cell' : ''}`;
+          } ${isWinCell ? 'winning-cell' : ''} ${isCandidateCell ? 'cell-candidate' : ''}`;
 
           if (pieceId !== null) {
-            cell.innerHTML = `<div class="piece-pop">${this.renderPieceSVG(pieceId, 'w-12 h-12 sm:w-14 sm:h-14')}</div>`;
+            cell.innerHTML = `<div class="piece-pop">${this.renderPieceSVG(pieceId, 'w-10 h-10 sm:w-14 sm:h-14')}</div>`;
             cell.title = this.getPieceAttributeLabels(pieceId).join(' / ');
+          } else if (isCandidateCell && this.selectedPiece !== null) {
+            cell.innerHTML = `<div class="opacity-65 scale-95">${this.renderPieceSVG(this.selectedPiece, 'w-10 h-10 sm:w-14 sm:h-14')}</div>`;
           } else if (canPlaceNow) {
-            cell.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-amber-300/30"></span>`;
+            cell.innerHTML = `<span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-300/35"></span>`;
           }
 
           cell.onclick = () => this.onBoardCellClick(i);
@@ -1403,18 +1502,18 @@
         const tags = document.getElementById('activePieceTags');
 
         if (this.selectedPiece === null) {
-          slot.className = 'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-stone-100 border-2 border-dashed border-stone-300 flex items-center justify-center shrink-0';
-          slot.innerHTML = '<span class="text-xs text-stone-400 font-bold">EMPTY</span>';
+          slot.className = 'w-12 h-12 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl bg-stone-100 border-2 border-dashed border-stone-300 flex items-center justify-center shrink-0';
+          slot.innerHTML = '<span class="text-[10px] sm:text-xs text-stone-400 font-bold">EMPTY</span>';
           title.textContent = 'コマ選択待ち';
-          tags.innerHTML = '<span class="text-xs text-stone-400">リストからコマが選ばれるとここに表示されます</span>';
+          tags.innerHTML = '<span class="text-[10px] sm:text-xs text-stone-400">下のトレイから選択</span>';
         } else {
-          slot.className = 'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-amber-100/80 border-2 border-amber-400 flex items-center justify-center shrink-0 shadow-inner';
-          slot.innerHTML = `<div class="piece-floating">${this.renderPieceSVG(this.selectedPiece, 'w-14 h-14 sm:w-16 sm:h-16')}</div>`;
+          slot.className = 'w-12 h-12 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl bg-amber-100/90 border-2 border-amber-400 flex items-center justify-center shrink-0 shadow-inner';
+          slot.innerHTML = `<div class="piece-floating">${this.renderPieceSVG(this.selectedPiece, 'w-10 h-10 sm:w-16 sm:h-16')}</div>`;
 
           const attrs = this.getPieceAttributeLabels(this.selectedPiece);
-          title.textContent = `選択中のコマ (#${this.selectedPiece + 1})`;
+          title.textContent = `選択中 (#${this.selectedPiece + 1})`;
           tags.innerHTML = attrs
-            .map(a => `<span class="px-2 py-0.5 rounded-md bg-amber-900/10 text-amber-950 text-xs font-bold">${a}</span>`)
+            .map(a => `<span class="px-1.5 sm:px-2 py-0.5 rounded bg-amber-900/10 text-amber-950 text-[10px] sm:text-xs font-bold">${a}</span>`)
             .join('');
         }
       }
@@ -1434,25 +1533,26 @@
 
         for (let id = 0; id < 16; id++) {
           const isUsed = usedSet.has(id);
+          const isCandidate = (this.pendingPieceCandidate === id);
           const btn = document.createElement('button');
           btn.type = 'button';
 
           if (isUsed) {
-            btn.className = 'aspect-square rounded-2xl bg-stone-100/60 border border-stone-200/60 flex items-center justify-center opacity-20 cursor-not-allowed';
+            btn.className = 'aspect-square rounded-xl sm:rounded-2xl bg-stone-100/60 border border-stone-200/60 flex items-center justify-center opacity-20 cursor-not-allowed p-0.5';
             btn.disabled = true;
-            btn.innerHTML = this.renderPieceSVG(id, 'w-9 h-9 sm:w-10 sm:h-10');
+            btn.innerHTML = this.renderPieceSVG(id, 'w-full h-full max-w-[40px] max-h-[40px]');
           } else {
-            btn.className = `aspect-square rounded-2xl border transition flex items-center justify-center ${
+            btn.className = `aspect-square rounded-xl sm:rounded-2xl border transition flex items-center justify-center p-0.5 ${
               canSelectNow
-                ? 'bg-amber-50/70 hover:bg-amber-100 hover:scale-105 active:scale-95 border-amber-300/80 shadow-xs cursor-pointer'
+                ? 'bg-amber-50/80 hover:bg-amber-100 hover:scale-105 active:scale-95 border-amber-300/90 shadow-sm cursor-pointer'
                 : 'bg-stone-50 border-stone-200 cursor-default'
-            }`;
-            btn.innerHTML = this.renderPieceSVG(id, 'w-10 h-10 sm:w-11 sm:h-11');
+            } ${isCandidate ? 'piece-candidate' : ''}`;
+            btn.innerHTML = this.renderPieceSVG(id, 'w-full h-full max-w-[42px] max-h-[42px]');
 
-            const labelStr = `[${this.getPieceAttributeLabels(id).join(' / ')}]`;
+            const labelStr = `[${this.getPieceAttributeLabels(id).join('/')}]`;
             btn.title = labelStr;
-            btn.onmouseenter = () => { hoverPreview.textContent = labelStr; };
-            btn.onmouseleave = () => { hoverPreview.textContent = ''; };
+            btn.onmouseenter = () => { if (!this.pendingPieceCandidate) hoverPreview.textContent = labelStr; };
+            btn.onmouseleave = () => { if (!this.pendingPieceCandidate) hoverPreview.textContent = ''; };
             btn.onclick = () => this.onPoolPieceClick(id);
           }
 
@@ -1467,7 +1567,6 @@
         const instruction = document.getElementById('turnInstruction');
         const declareBtn = document.getElementById('declareQuartoBtn');
 
-        // 手動クアルト宣言ボタンの表示制御
         if (!this.autoQuarto && this.phase !== 'GAME_OVER' && this.isMyTurnToAct()) {
           declareBtn.classList.remove('hidden');
         } else {
@@ -1475,9 +1574,9 @@
         }
 
         if (this.phase === 'GAME_OVER') {
-          banner.className = 'rounded-2xl p-3 sm:p-4 shadow-md border bg-stone-200 border-stone-300 flex items-center justify-between';
+          banner.className = 'rounded-xl sm:rounded-2xl px-2.5 sm:px-4 py-1.5 sm:py-3 shadow-md border bg-stone-200 border-stone-300 flex items-center justify-between gap-2';
           avatar.textContent = '🏁';
-          avatar.className = 'w-10 h-10 rounded-2xl bg-stone-700 text-white font-black flex items-center justify-center text-lg shrink-0';
+          avatar.className = 'w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-stone-700 text-white font-black flex items-center justify-center text-sm sm:text-lg shrink-0';
           title.textContent = '対局終了';
           instruction.textContent = '下のパネルから再戦またはメニューへ戻れます';
           return;
@@ -1497,15 +1596,15 @@
         }
 
         if (isMine) {
-          banner.className = 'rounded-2xl p-3 sm:p-4 shadow-md border bg-amber-50 border-amber-400 flex flex-col sm:flex-row items-center justify-between gap-2';
-          avatar.className = 'w-10 h-10 rounded-2xl bg-amber-600 text-white font-black flex items-center justify-center text-lg shadow shrink-0';
+          banner.className = 'rounded-xl sm:rounded-2xl px-2.5 sm:px-4 py-1.5 sm:py-3 shadow-md border bg-amber-50 border-amber-400 flex items-center justify-between gap-2';
+          avatar.className = 'w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-amber-600 text-white font-black flex items-center justify-center text-sm sm:text-lg shadow shrink-0';
           title.textContent = `${actorName}の番です！`;
           instruction.textContent = this.phase === 'SELECT_PIECE'
             ? '👉 相手に渡すコマを1つ選んでください'
             : '👉 受け取ったコマを盤面の空きマスに置いてください';
         } else {
-          banner.className = 'rounded-2xl p-3 sm:p-4 shadow-sm border bg-stone-100 border-stone-300 flex flex-col sm:flex-row items-center justify-between gap-2';
-          avatar.className = 'w-10 h-10 rounded-2xl bg-stone-500 text-white font-black flex items-center justify-center text-lg shrink-0';
+          banner.className = 'rounded-xl sm:rounded-2xl px-2.5 sm:px-4 py-1.5 sm:py-3 shadow-sm border bg-stone-100 border-stone-300 flex items-center justify-between gap-2';
+          avatar.className = 'w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-stone-500 text-white font-black flex items-center justify-center text-sm sm:text-lg shrink-0';
           title.textContent = `${actorName}が考えています...`;
           instruction.textContent = this.phase === 'SELECT_PIECE'
             ? '相手があなたに渡すコマを選んでいます'
@@ -1517,10 +1616,39 @@
          画面遷移・モーダル・トースト通知ユーティリティ
       ================================================================= */
       switchScreen(screenId) {
-        ['menuScreen', 'lobbyScreen', 'gameScreen'].forEach(id => {
-          document.getElementById(id).classList.add('hidden');
+        ['titleScreen', 'lobbyScreen', 'gameScreen'].forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          if (id === screenId) {
+            el.classList.remove('hidden');
+            el.style.display = (id === 'gameScreen') ? 'flex' : 'block';
+          } else {
+            el.classList.add('hidden');
+            el.style.display = 'none';
+          }
         });
-        document.getElementById(screenId).classList.remove('hidden');
+
+        if (screenId === 'gameScreen') {
+          document.body.classList.add('in-game');
+          window.scrollTo(0, 0);
+        } else {
+          document.body.classList.remove('in-game');
+        }
+      }
+
+      toggleTapConfirm() {
+        this.requireDoubleTapConfirm = !this.requireDoubleTapConfirm;
+        this.pendingPieceCandidate = null;
+        this.pendingCellCandidate = null;
+        document.getElementById('tapConfirmIcon').textContent = this.requireDoubleTapConfirm ? '✌️' : '👆';
+        document.getElementById('tapConfirmLabel').textContent = this.requireDoubleTapConfirm ? '2タップ確定' : '1タップ';
+        this.renderAll();
+        this.showToast(
+          this.requireDoubleTapConfirm
+            ? '誤タップ防止（2回タップで確定）をONにしました'
+            : '1タップ即確定モードに切り替えました',
+          'info'
+        );
       }
 
       toggleSound() {
@@ -1561,7 +1689,7 @@
         if (this.cpuTimer) clearTimeout(this.cpuTimer);
         this.cleanupPeer();
         this.mode = null;
-        this.switchScreen('menuScreen');
+        this.switchScreen('titleScreen');
       }
 
       showToast(message, type = 'info') {
@@ -1587,8 +1715,20 @@
       }
     }
 
-    // アプリケーション起動
-    const app = new QuartoApp();
+    // DOM読み込み完了後に確実に初期化
+    let app;
+    function bootstrapQuarto() {
+      if (!app) {
+        app = new QuartoApp();
+        window.app = app;
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootstrapQuarto);
+    } else {
+      bootstrapQuarto();
+    }
   </script>
 </body>
 </html>
