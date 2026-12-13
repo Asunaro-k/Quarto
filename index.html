@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>クアルト (Quarto) | オンライン＆CPU対戦ボードゲーム</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS for Serverless P2P Online Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Google Fonts: Noto Sans JP & Zen Maru Gothic -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Zen+Maru+Gothic:wght@700;900&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --wood-bg: #f6efe6;
+      --board-frame: #3e2723;
+      --board-surface: #5d4037;
+      --cell-bg: #4e342e;
+      --cell-hover: #6d4c41;
+      --accent-gold: #d97706;
+    }
+
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background-color: var(--wood-bg);
+      background-image: radial-gradient(#e5d7c6 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: #2d1e17;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .font-title {
+      font-family: 'Zen Maru Gothic', sans-serif;
+    }
+
+    /* 木目調ボードの質感と立体感 */
+    .quarto-board {
+      background: linear-gradient(145deg, #4a2e24, #341f18);
+      box-shadow:
+        0 16px 32px -8px rgba(45, 30, 23, 0.45),
+        inset 0 2px 4px rgba(255, 255, 255, 0.15);
+      border: 6px solid #2b1913;
+    }
+
+    .quarto-cell {
+      background: radial-gradient(circle at center, #5c3b30 0%, #442920 85%);
+      box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .quarto-cell.can-place:hover {
+      background: radial-gradient(circle at center, #785042 0%, #57362b 85%);
+      transform: scale(1.03);
+      box-shadow: inset 0 0 12px rgba(251, 191, 36, 0.45), 0 0 0 2px #fbbf24;
+    }
+
+    .quarto-cell.winning-cell {
+      background: radial-gradient(circle at center, #b45309 0%, #78350f 90%) !important;
+      box-shadow: 0 0 18px rgba(251, 191, 36, 0.85), inset 0 0 8px #fde68a !important;
+      animation: winPulse 1.4s infinite ease-in-out;
+    }
+
+    @keyframes winPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+
+    /* コマ出現・配置アニメーション */
+    @keyframes popIn {
+      0% { transform: scale(0.5) translateY(-10px); opacity: 0; }
+      70% { transform: scale(1.06) translateY(0); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .piece-pop {
+      animation: popIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    /* 選択中コマの浮遊アニメーション */
+    @keyframes floatPiece {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+
+    .piece-floating {
+      animation: floatPiece 2s infinite ease-in-out;
+    }
+
+    /* トースト＆吹き出しアニメーション */
+    @keyframes toastSlide {
+      0% { transform: translateY(16px) scale(0.95); opacity: 0; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .toast-anim {
+      animation: toastSlide 0.25s ease-out forwards;
+    }
+
+    /* スクロールバー調整 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #bcaaa4;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+  <!-- ==================== ヘッダー ==================== -->
+  <header class="w-full bg-[#3e2723] text-[#fdf8f3] shadow-md sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="app.returnToMenuConfirm()">
+        <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shadow-inner">
+          <!-- ロゴSVG -->
+          <svg class="w-6 h-6 text-amber-300" viewBox="0 0 32 32" fill="none">
+            <rect x="4" y="4" width="10" height="10" rx="2" fill="currentColor"/>
+            <circle cx="23" cy="9" r="5" stroke="currentColor" stroke-width="2.5"/>
+            <circle cx="9" cy="23" r="5" fill="currentColor"/>
+            <rect x="18" y="18" width="10" height="10" rx="2" stroke="currentColor" stroke-width="2.5"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-title text-xl sm:text-2xl font-black tracking-wider leading-none text-amber-50">QUARTO</h1>
+          <p class="text-[10px] sm:text-xs text-amber-200/80 tracking-widest mt-0.5">クアルト・ボードゲーム</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- ルール説明ボタン -->
+        <button onclick="app.openRulesModal()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs sm:text-sm font-medium flex items-center gap-1.5 border border-white/15">
+          <span>📖</span>
+          <span>ルール</span>
+        </button>
+        <!-- サウンド切替ボタン -->
+        <button id="soundToggleBtn" onclick="app.toggleSound()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition border border-white/15" title="効果音 ON/OFF">
+          <span id="soundIcon" class="text-base leading-none">🔊</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== メインコンテンツ ==================== -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col items-center justify-center">
+
+    <!-- ==================== 1. メニュー画面 ==================== -->
+    <section id="menuScreen" class="w-full max-w-2xl space-y-5">
+      <!-- ヒーローカード -->
+      <div class="bg-white/90 backdrop-blur rounded-3xl p-6 sm:p-8 shadow-xl border border-amber-900/10 text-center space-y-3">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
+          <span>🪵 4つの属性を揃える頭脳戦</span>
+        </div>
+        <h2 class="font-title text-2xl sm:text-3xl font-black text-[#3e2723]">
+          相手が選んだコマで、4つ揃えろ！
+        </h2>
+        <p class="text-xs sm:text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
+          「色・高さ・形・穴」のどれか1つでも同じ特徴を持つコマを、縦・横・斜めに4つ並べたら勝利。ただし、置くコマを選ぶのは<span class="font-bold text-amber-800">相手プレイヤー</span>です！
+        </p>
+      </div>
+
+      <!-- ゲームモード選択グリッド -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+        <!-- CPU対戦カード -->
+        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 shadow-lg border border-amber-900/10 flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🤖</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">1人プレイ・暇つぶしに</span>
+            </div>
+            <h3 class="font-title text-xl font-black text-[#3e2723]">CPU対戦</h3>
+            <p class="text-xs text-stone-500">AIと1対1で対戦します。まずはここから練習！</p>
+          </div>
+
+          <div class="space-y-2.5 pt-2">
+            <label class="block text-xs font-bold text-stone-600">強さを選択：</label>
+            <div class="grid grid-cols-3 gap-2">
+              <button onclick="app.startCpuGame('easy')" class="py-2.5 px-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-900 border border-emerald-200 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5">
+                <span>🌱 やさしい</span>
+                <span class="text-[10px] font-normal text-emerald-700">入門向け</span>
+              </button>
+              <button onclick="app.startCpuGame('normal')" class="py-2.5 px-2 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 border border-amber-300 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5 shadow-sm">
+                <span>🔥 ふつう</span>
+                <span class="text-[10px] font-normal text-amber-700">標準AI</span>
+              </button>
+              <button onclick="app.startCpuGame('hard')" class="py-2.5 px-2 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-900 border border-rose-200 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-0.5">
+                <span>👑 つよい</span>
+                <span class="text-[10px] font-normal text-rose-700">先読みAI</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 通信対戦 (PeerJS) カード -->
+        <div class="bg-white/95 rounded-3xl p-5 sm:p-6 shadow-lg border border-amber-900/10 flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🌐</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800">P2P通信・登録不要</span>
+            </div>
+            <h3 class="font-title text-xl font-black text-[#3e2723]">オンライン通信対戦</h3>
+            <p class="text-xs text-stone-500">ルームIDや招待URLを友達に送ってすぐに対戦！</p>
+          </div>
+
+          <div class="space-y-3 pt-1">
+            <!-- ホスト作成 -->
+            <button onclick="app.createOnlineRoom()" class="w-full py-2.5 px-4 rounded-2xl bg-[#3e2723] hover:bg-[#4e342e] active:scale-[0.98] text-amber-50 font-bold text-sm shadow transition flex items-center justify-center gap-2">
+              <span>🏠 ルームを作成する（ホスト）</span>
+            </button>
+
+            <div class="relative flex items-center justify-center">
+              <div class="border-t border-stone-200 w-full"></div>
+              <span class="bg-white px-2 text-[11px] text-stone-400">または</span>
+              <div class="border-t border-stone-200 w-full"></div>
+            </div>
+
+            <!-- ゲスト参加 -->
+            <div class="flex gap-2">
+              <input id="joinRoomInput" type="text" placeholder="ルームIDを入力" maxlength="20"
+                class="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-stone-100 border border-stone-300 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <button onclick="app.joinOnlineRoom()" class="px-4 py-2 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold text-sm shadow transition shrink-0">
+                参加
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ローカル2人対戦 & オプション -->
+      <div class="bg-white/85 rounded-3xl p-4 sm:p-5 shadow border border-amber-900/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="text-2xl">👥</span>
+          <div>
+            <h4 class="font-bold text-sm text-[#3e2723]">ローカル2人対戦（スマホ1台で交互に）</h4>
+            <p class="text-xs text-stone-500">隣にいる友達や家族と1画面で対戦します</p>
+          </div>
+        </div>
+        <button onclick="app.startLocalGame()" class="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 active:scale-95 text-stone-800 font-bold text-xs sm:text-sm transition shrink-0">
+          2人で遊ぶ
+        </button>
+      </div>
+
+      <!-- 勝利判定ルール設定 -->
+      <div class="bg-amber-50/90 rounded-2xl px-4 py-3 border border-amber-200/80 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-xs font-bold text-amber-950">🏆 自動クアルト判定（おすすめ）</p>
+          <p class="text-[11px] text-amber-800">4つ揃った瞬間に自動で勝利とします（OFFにすると「クアルト！」ボタン宣言が必要になります）</p>
+        </div>
+        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+          <input type="checkbox" id="autoQuartoToggle" checked class="sr-only peer" onchange="app.toggleAutoQuarto(this.checked)">
+          <div class="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600"></div>
+        </label>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 通信待機ロビー画面 ==================== -->
+    <section id="lobbyScreen" class="hidden w-full max-w-md bg-white/95 rounded-3xl p-6 sm:p-8 shadow-xl border border-amber-900/10 text-center space-y-5">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-100 text-sky-900 text-xs font-bold">
+        <span class="w-2 h-2 rounded-full bg-sky-500 animate-ping"></span>
+        <span id="lobbyStatusText">接続準備中...</span>
+      </div>
+
+      <h3 class="font-title text-2xl font-black text-[#3e2723]">対戦相手を待っています</h3>
+      <p class="text-xs text-stone-600 leading-relaxed">
+        下の「招待リンク」または「ルームID」を対戦相手に共有してください。相手が参加すると自動的にゲームが始まります！
+      </p>
+
+      <!-- ルームID表示ボックス -->
+      <div class="bg-stone-100 rounded-2xl p-4 border border-stone-200 space-y-3">
+        <div>
+          <span class="text-[11px] font-bold text-stone-500 block">ルームID</span>
+          <div id="displayRoomId" class="font-mono text-2xl sm:text-3xl font-black tracking-widest text-[#3e2723] mt-1 select-all">
+            ----
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="app.copyRoomId()" class="py-2 px-3 rounded-xl bg-white hover:bg-stone-50 active:scale-95 border border-stone-300 text-xs font-bold text-stone-700 shadow-sm transition flex items-center justify-center gap-1.5">
+            <span>📋 IDをコピー</span>
+          </button>
+          <button onclick="app.copyShareUrl()" class="py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-xs font-bold text-white shadow-sm transition flex items-center justify-center gap-1.5">
+            <span>🔗 招待URLコピー</span>
+          </button>
+        </div>
+      </div>
+
+      <button onclick="app.cancelLobby()" class="w-full py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-bold text-sm transition">
+        キャンセルして戻る
+      </button>
+    </section>
+
+    <!-- ==================== 3. ゲームプレイ画面 ==================== -->
+    <section id="gameScreen" class="hidden w-full max-w-5xl space-y-3 sm:space-y-4">
+
+      <!-- 上部ステータスバー（対戦モード・通信状態・メニューへ戻る） -->
+      <div class="bg-white/90 rounded-2xl px-3.5 py-2.5 shadow-sm border border-amber-900/10 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span id="modeBadge" class="px-2.5 py-1 rounded-xl bg-[#3e2723] text-amber-50 text-xs font-bold">
+            CPU対戦 (ふつう)
+          </span>
+          <span id="onlineStatusBadge" class="hidden px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="onlineStatusLabel">接続完了</span>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- クイックスタンプボタン（オンライン対戦時のみ表示） -->
+          <div id="quickChatBar" class="hidden flex items-center gap-1">
+            <button onclick="app.sendEmote('よろしく！👋')" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-bold border border-sky-200 active:scale-95 transition">よろしく！</button>
+            <button onclick="app.sendEmote('いい手だね👏')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200 active:scale-95 transition">いい手！</button>
+            <button onclick="app.sendEmote('うーん、迷う🤔')" class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold border border-stone-200 active:scale-95 transition hidden sm:inline-block">迷う🤔</button>
+            <button onclick="app.sendEmote('参りました！🙇')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs font-bold border border-rose-200 active:scale-95 transition">参った！</button>
+          </div>
+
+          <button onclick="app.returnToMenuConfirm()" class="px-3 py-1 rounded-xl bg-stone-200/80 hover:bg-stone-300 text-stone-700 text-xs font-bold transition">
+            終了
+          </button>
+        </div>
+      </div>
+
+      <!-- ターン指示バナー -->
+      <div id="turnBanner" class="rounded-2xl p-3 sm:p-4 shadow-md border transition-colors duration-300 flex flex-col sm:flex-row items-center justify-between gap-2 bg-amber-50 border-amber-300">
+        <div class="flex items-center gap-3 text-center sm:text-left">
+          <div id="turnAvatar" class="w-10 h-10 rounded-2xl bg-amber-600 text-white font-black flex items-center justify-center text-lg shadow shrink-0">
+            👤
+          </div>
+          <div>
+            <div id="turnTitle" class="font-title text-base sm:text-lg font-black text-[#3e2723]">
+              あなたの番です
+            </div>
+            <div id="turnInstruction" class="text-xs sm:text-sm font-medium text-amber-900">
+              相手に渡すコマを1つ選んでください
+            </div>
+          </div>
+        </div>
+
+        <!-- 手動クアルト宣言ボタン（自動判定OFF時、または勝利条件達成時に強調） -->
+        <button id="declareQuartoBtn" onclick="app.declareQuarto()" class="hidden px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-title font-black text-sm sm:text-base shadow-lg animate-bounce active:scale-95 transition">
+          🎉 クアルト宣言！ (QUARTO!)
+        </button>
+      </div>
+
+      <!-- メインゲームエリア（左：4x4ボード / 右：手持ちコマ＆コマプール） -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+
+        <!-- 左カラム：4x4 ボード -->
+        <div class="lg:col-span-6 flex flex-col items-center">
+          <div class="quarto-board w-full max-w-[380px] sm:max-w-[420px] aspect-square rounded-3xl p-3 sm:p-4 grid grid-cols-4 grid-rows-4 gap-2.5 sm:gap-3 relative">
+            <!-- JSで16マスを生成 -->
+            <div id="boardGrid" class="contents"></div>
+          </div>
+
+          <!-- 凡例ガイド（コマの見分け方） -->
+          <div class="mt-3 w-full max-w-[420px] bg-white/80 rounded-2xl px-3.5 py-2 border border-amber-900/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-stone-600">
+            <span class="font-bold text-stone-800">4つの特徴:</span>
+            <span>① <b>色</b>(白木/黒木)</span>
+            <span>② <b>高さ</b>(高/低)</span>
+            <span>③ <b>形</b>(丸/四角)</span>
+            <span>④ <b>穴</b>(あり/なし)</span>
+          </div>
+        </div>
+
+        <!-- 右カラム：選択中のコマ ＆ 残りのコマ一覧 -->
+        <div class="lg:col-span-6 space-y-3 sm:space-y-4">
+
+          <!-- 現在渡されているコマ（配置待ちエリア） -->
+          <div class="bg-white/95 rounded-3xl p-4 shadow-md border border-amber-900/10 flex items-center justify-between gap-4">
+            <div class="space-y-1">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
+                盤面に置くコマ
+              </span>
+              <h4 id="activePieceTitle" class="font-bold text-sm sm:text-base text-stone-800 pt-0.5">
+                まだ選ばれていません
+              </h4>
+              <div id="activePieceTags" class="flex flex-wrap gap-1 pt-0.5">
+                <span class="text-xs text-stone-400">下のリストからコマを選択してください</span>
+              </div>
+            </div>
+
+            <!-- 選択中コマのプレビュー枠 -->
+            <div id="activePieceSlot" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-stone-100 border-2 border-dashed border-stone-300 flex items-center justify-center shrink-0">
+              <span class="text-xs text-stone-400 font-bold">EMPTY</span>
+            </div>
+          </div>
+
+          <!-- 残りのコマ一覧（16個プール） -->
+          <div class="bg-white/95 rounded-3xl p-4 shadow-md border border-amber-900/10 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h4 class="font-bold text-xs sm:text-sm text-[#3e2723] flex items-center gap-1.5">
+                <span>🧩 残りのコマ</span>
+                <span id="remainingCountBadge" class="px-2 py-0.5 rounded-full bg-stone-200 text-stone-700 text-xs font-mono">16</span>
+              </h4>
+              <span id="hoverAttrPreview" class="text-[11px] font-bold text-amber-800 h-4"></span>
+            </div>
+
+            <!-- 8列x2行 または 4列x4行 レスポンシブグリッド -->
+            <div id="piecePoolGrid" class="grid grid-cols-4 sm:grid-cols-8 lg:grid-cols-4 gap-2">
+              <!-- JSで16個のコマスロットを生成 -->
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 勝敗リザルトバナー（ゲーム終了時に表示） -->
+      <div id="resultPanel" class="hidden bg-gradient-to-br from-[#3e2723] to-[#261613] text-amber-50 rounded-3xl p-5 sm:p-6 shadow-2xl border-2 border-amber-400/60 text-center space-y-4">
+        <div class="space-y-1">
+          <div id="resultEmoji" class="text-4xl">🏆</div>
+          <h3 id="resultHeadline" class="font-title text-2xl sm:text-3xl font-black text-amber-300">
+            クアルト！あなたの勝利！
+          </h3>
+          <p id="resultSubtext" class="text-xs sm:text-sm text-amber-100/90">
+            揃った特徴：【すべて黒木】【すべて四角】
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <button id="rematchBtn" onclick="app.requestRematch()" class="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-[#2d1e17] font-black text-sm shadow-lg transition">
+            🔄 もう一戦する
+          </button>
+          <button onclick="app.returnToMenu()" class="px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-bold text-sm transition">
+            🏠 タイトルへ戻る
+          </button>
+        </div>
+        <p id="rematchStatusText" class="hidden text-xs text-amber-300 font-bold animate-pulse">
+          相手の「もう一戦」承認を待っています...
+        </p>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- ==================== フッター ==================== -->
+  <footer class="w-full text-center py-3 text-[11px] text-stone-500">
+    <p>Quarto Board Game Web Edition — Built for GitHub Pages (PeerJS P2P &amp; AI)</p>
+  </footer>
+
+  <!-- ==================== トースト通知コンテナ ==================== -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== ルール説明モーダル ==================== -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) app.closeRulesModal()">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-stone-800">
+      <div class="flex items-center justify-between border-b border-stone-200 pb-3">
+        <h3 class="font-title text-xl font-black text-[#3e2723]">📖 クアルト (Quarto) のルール</h3>
+        <button onclick="app.closeRulesModal()" class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs sm:text-sm leading-relaxed">
+        <div class="bg-amber-50 p-3.5 rounded-2xl border border-amber-200">
+          <p class="font-bold text-amber-950 mb-1">🎯 勝利条件</p>
+          <p>4×4の盤面で、縦・横・斜めのいずれか1列（4マス）に、<span class="font-bold text-amber-800 underline">共通する特徴を1つ以上持つコマ</span>を4つ並べたら勝ちです！</p>
+        </div>
+
+        <div>
+          <p class="font-bold text-[#3e2723] mb-1.5">🧩 16種類のコマ（4つの二択属性）</p>
+          <ul class="grid grid-cols-2 gap-2 text-xs">
+            <li class="bg-stone-100 p-2 rounded-xl"><b>① 色：</b> 白木 / 黒木</li>
+            <li class="bg-stone-100 p-2 rounded-xl"><b>② 高さ：</b> 高い(大) / 低い(小)</li>
+            <li class="bg-stone-100 p-2 rounded-xl"><b>③ 形：</b> 丸 / 四角</li>
+            <li class="bg-stone-100 p-2 rounded-xl"><b>④ 穴：</b> 穴あり / 穴なし</li>
+          </ul>
+          <p class="text-[11px] text-stone-500 mt-1">※「全部丸」「全部低い」「全部穴あり」など、どれか1つでも揃えばクアルト成立です。</p>
+        </div>
+
+        <div>
+          <p class="font-bold text-[#3e2723] mb-1">🔄 ターンの流れ（ここが最大の特徴！）</p>
+          <ol class="list-decimal list-inside space-y-1 text-stone-700">
+            <li>先攻プレイヤーが、残っているコマから<b>「相手に渡すコマ」</b>を1つ選びます。</li>
+            <li>後攻プレイヤーは、受け取ったコマを盤面の好きな空きマスに置きます。</li>
+            <li>クアルトが成立していなければ、そのまま後攻プレイヤーが<b>「次に相手に渡すコマ」</b>を選びます。</li>
+          </ol>
+        </div>
+      </div>
+
+      <button onclick="app.closeRulesModal()" class="w-full py-3 rounded-2xl bg-[#3e2723] text-amber-50 font-bold text-sm hover:bg-[#4e342e] transition">
+        わかった！
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 確認ダイアログモーダル（alert/confirm代替） ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+      <h4 id="confirmTitle" class="font-title text-lg font-black text-[#3e2723]">確認</h4>
+      <p id="confirmMessage" class="text-xs sm:text-sm text-stone-600">対戦を終了してメニューに戻りますか？</p>
+      <div class="grid grid-cols-2 gap-2.5 pt-2">
+        <button id="confirmCancelBtn" class="py-2.5 rounded-2xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-sm transition">
+          キャンセル
+        </button>
+        <button id="confirmOkBtn" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition">
+          戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== JavaScript アプリケーションロジック ==================== -->
+  <script>
+    /**
+     * Web Audio API による効果音エンジン（外部音声ファイル不要）
+     */
+    class SoundEngine {
+      constructor() {
+        this.muted = false;
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      // 木のコマを選択・配置する心地よい打鍵音
+      playWoodClick(pitch = 1.0) {
+        if (this.muted) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(220 * pitch, now);
+          osc.frequency.exponentialRampToValueAtTime(65 * pitch, now + 0.08);
+
+          gain.gain.setValueAtTime(0.35, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.095);
+        } catch (e) {}
+      }
+
+      // 通信接続・通知音
+      playNotify() {
+        if (this.muted) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          [523.25, 659.25].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+            gain.gain.setValueAtTime(0.18, now + idx * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.22);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.09);
+            osc.stop(now + idx * 0.09 + 0.24);
+          });
+        } catch (e) {}
+      }
+
+      // クアルト勝利ファンファーレ
+      playWin() {
+        if (this.muted) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+          notes.forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.1);
+            gain.gain.setValueAtTime(0.25, now + i * 0.1);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.45);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.1);
+            osc.stop(now + i * 0.1 + 0.48);
+          });
+        } catch (e) {}
+      }
+    }
+
+    /**
+     * クアルトのコアゲームロジック & AI & PeerJS 通信管理
+     */
+    class QuartoApp {
+      constructor() {
+        this.sound = new SoundEngine();
+
+        // 16個のコマ定義（0〜15の4ビット整数）
+        // bit 0 (1): 0=白木(Light), 1=黒木(Dark)
+        // bit 1 (2): 0=低い(Short), 1=高い(Tall)
+        // bit 2 (4): 0=丸(Round),   1=四角(Square)
+        // bit 3 (8): 0=穴なし(Solid), 1=穴あり(Hollow)
+        this.ALL_PIECES = Array.from({ length: 16 }, (_, id) => ({
+          id,
+          isDark: Boolean(id & 1),
+          isTall: Boolean(id & 2),
+          isSquare: Boolean(id & 4),
+          isHollow: Boolean(id & 8),
+        }));
+
+        // 4x4盤面の全10本の勝利ライン（横4・縦4・斜め2）
+        this.WIN_LINES = [
+          [0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14, 15], // 横
+          [0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15], // 縦
+          [0, 5, 10, 15], [3, 6, 9, 12] // 斜め
+        ];
+
+        // ゲーム設定
+        this.autoQuarto = true;
+
+        // ゲーム状態
+        this.mode = null; // 'cpu' | 'local' | 'online'
+        this.cpuLevel = 'normal'; // 'easy' | 'normal' | 'hard'
+        this.board = Array(16).fill(null); // null または pieceId (0..15)
+        this.selectedPiece = null; // 現在相手に渡されているコマID
+        this.phase = 'SELECT_PIECE'; // 'SELECT_PIECE' | 'PLACE_PIECE' | 'GAME_OVER'
+        this.currentPlayer = 0; // 0: Player 1 (あなた / ホスト), 1: Player 2 (CPU / 相手 / ゲスト)
+        this.myPlayerIndex = 0; // オンライン時はホスト=0, ゲスト=1
+        this.winningLine = null;
+        this.winningAttributes = [];
+        this.cpuTimer = null;
+
+        // PeerJS 通信状態
+        this.peer = null;
+        this.conn = null;
+        this.roomId = '';
+        this.isHost = false;
+        this.rematchRequestedByMe = false;
+        this.rematchRequestedByPeer = false;
+
+        this.initUrlParams();
+      }
+
+      /**
+       * URLパラメータ (?room=XXXX) がある場合は自動入力＆参加準備
+       */
+      initUrlParams() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const roomParam = params.get('room');
+          if (roomParam) {
+            const cleanId = roomParam.trim().toUpperCase();
+            const input = document.getElementById('joinRoomInput');
+            if (input) input.value = cleanId;
+            this.showToast(`招待ルーム「${cleanId}」を検出しました。参加ボタンを押してください！`, 'info');
+          }
+        } catch (e) {}
+      }
+
+      /* =================================================================
+         SVG コマ描画ヘルパー（4属性が一目で直感的に分かるデザイン）
+      ================================================================= */
+      renderPieceSVG(pieceId, sizeClass = 'w-12 h-12') {
+        const p = this.ALL_PIECES[pieceId];
+        // 色: 白木(メープル調) vs 黒木(ウォルナット調)
+        const fillMain = p.isDark ? '#3e2723' : '#f3d5b5';
+        const fillTop = p.isDark ? '#5d4037' : '#fae1c3';
+        const strokeColor = p.isDark ? '#1b0f0c' : '#8d6e63';
+        const holeColor = p.isDark ? '#1a0e0b' : '#6d4c41';
+
+        // 高さ: 高い(Tall)は大きく縦長バッジ付き、低い(Short)はコンパクト
+        const scale = p.isTall ? 1.0 : 0.74;
+        const heightBadge = p.isTall
+          ? `<text x="50" y="95" text-anchor="middle" font-size="13" font-weight="900" fill="${p.isDark ? '#fde68a' : '#5d4037'}">高</text>`
+          : `<text x="50" y="93" text-anchor="middle" font-size="12" font-weight="700" fill="${p.isDark ? '#d7ccc8' : '#8d6e63'}">低</text>`;
+
+        let shapeSvg = '';
+        if (p.isSquare) {
+          // 四角コマ（立体風ベベル付き）
+          shapeSvg = `
+            <g transform="translate(50, 44) scale(${scale}) translate(-50, -44)">
+              <rect x="16" y="14" width="68" height="64" rx="10" fill="${fillMain}" stroke="${strokeColor}" stroke-width="4"/>
+              <rect x="21" y="18" width="58" height="52" rx="7" fill="${fillTop}" />
+              ${p.isHollow ? `<circle cx="50" cy="44" r="14" fill="${holeColor}" stroke="${strokeColor}" stroke-width="2.5"/>` : ''}
+            </g>
+          `;
+        } else {
+          // 丸コマ（立体風リング付き）
+          shapeSvg = `
+            <g transform="translate(50, 44) scale(${scale}) translate(-50, -44)">
+              <circle cx="50" cy="46" r="34" fill="${fillMain}" stroke="${strokeColor}" stroke-width="4"/>
+              <circle cx="50" cy="43" r="29" fill="${fillTop}" />
+              ${p.isHollow ? `<circle cx="50" cy="43" r="13" fill="${holeColor}" stroke="${strokeColor}" stroke-width="2.5"/>` : ''}
+            </g>
+          `;
+        }
+
+        return `
+          <svg viewBox="0 0 100 100" class="${sizeClass} drop-shadow-md pointer-events-none">
+            ${shapeSvg}
+            ${heightBadge}
+          </svg>
+        `;
+      }
+
+      getPieceAttributeLabels(pieceId) {
+        const p = this.ALL_PIECES[pieceId];
+        return [
+          p.isDark ? '黒木' : '白木',
+          p.isTall ? '高い' : '低い',
+          p.isSquare ? '四角' : '丸',
+          p.isHollow ? '穴あり' : '穴なし'
+        ];
+      }
+
+      /* =================================================================
+         ゲーム開始・初期化フロー
+      ================================================================= */
+      startCpuGame(level) {
+        this.sound.playWoodClick(1.1);
+        this.mode = 'cpu';
+        this.cpuLevel = level;
+        this.myPlayerIndex = 0;
+
+        const levelNames = { easy: 'やさしい', normal: 'ふつう', hard: 'つよい' };
+        document.getElementById('modeBadge').textContent = `🤖 CPU対戦 (${levelNames[level]})`;
+        document.getElementById('onlineStatusBadge').classList.add('hidden');
+        document.getElementById('quickChatBar').classList.add('hidden');
+
+        this.resetGameState(0);
+        this.switchScreen('gameScreen');
+      }
+
+      startLocalGame() {
+        this.sound.playWoodClick(1.1);
+        this.mode = 'local';
+        this.myPlayerIndex = 0;
+
+        document.getElementById('modeBadge').textContent = '👥 ローカル2人対戦';
+        document.getElementById('onlineStatusBadge').classList.add('hidden');
+        document.getElementById('quickChatBar').classList.add('hidden');
+
+        this.resetGameState(0);
+        this.switchScreen('gameScreen');
+      }
+
+      resetGameState(startingPlayer = 0) {
+        if (this.cpuTimer) clearTimeout(this.cpuTimer);
+        this.board = Array(16).fill(null);
+        this.selectedPiece = null;
+        this.phase = 'SELECT_PIECE';
+        this.currentPlayer = startingPlayer;
+        this.winningLine = null;
+        this.winningAttributes = [];
+        this.rematchRequestedByMe = false;
+        this.rematchRequestedByPeer = false;
+
+        document.getElementById('resultPanel').classList.add('hidden');
+        document.getElementById('rematchStatusText').classList.add('hidden');
+        const rematchBtn = document.getElementById('rematchBtn');
+        rematchBtn.disabled = false;
+        rematchBtn.classList.remove('opacity-50');
+
+        this.renderAll();
+        this.checkCpuTurn();
+      }
+
+      /* =================================================================
+         オンライン通信対戦 (PeerJS P2P)
+      ================================================================= */
+      generateShortRoomId() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let id = '';
+        for (let i = 0; i < 5; i++) {
+          id += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return id;
+      }
+
+      createOnlineRoom() {
+        this.sound.playWoodClick(1.1);
+        this.cleanupPeer();
+
+        this.isHost = true;
+        this.myPlayerIndex = 0;
+        this.roomId = this.generateShortRoomId();
+
+        this.switchScreen('lobbyScreen');
+        document.getElementById('lobbyStatusText').textContent = 'サーバー接続中...';
+        document.getElementById('displayRoomId').textContent = this.roomId;
+
+        const peerId = `quarto-ghpages-${this.roomId}`;
+        this.peer = new Peer(peerId);
+
+        this.peer.on('open', () => {
+          document.getElementById('lobbyStatusText').textContent = '待機中（相手の参加待ち）';
+          this.sound.playNotify();
+        });
+
+        this.peer.on('connection', (conn) => {
+          if (this.conn && this.conn.open) {
+            conn.close();
+            return;
+          }
+          this.conn = conn;
+          this.setupPeerConnection();
+        });
+
+        this.peer.on('error', (err) => {
+          console.error('PeerJS Host Error:', err);
+          if (err.type === 'unavailable-id') {
+            // ID衝突時は再生成
+            this.createOnlineRoom();
+          } else {
+            this.showToast('通信エラーが発生しました。再試行してください。', 'error');
+            this.cancelLobby();
+          }
+        });
+      }
+
+      joinOnlineRoom() {
+        const input = document.getElementById('joinRoomInput');
+        const rawId = (input.value || '').trim().toUpperCase();
+        if (!rawId) {
+          this.showToast('ルームIDを入力してください', 'error');
+          return;
+        }
+
+        this.sound.playWoodClick(1.1);
+        this.cleanupPeer();
+
+        this.isHost = false;
+        this.myPlayerIndex = 1;
+        this.roomId = rawId;
+
+        this.switchScreen('lobbyScreen');
+        document.getElementById('lobbyStatusText').textContent = `ルーム「${this.roomId}」へ接続中...`;
+        document.getElementById('displayRoomId').textContent = this.roomId;
+
+        this.peer = new Peer();
+
+        this.peer.on('open', () => {
+          const targetPeerId = `quarto-ghpages-${this.roomId}`;
+          this.conn = this.peer.connect(targetPeerId, { reliable: true });
+          this.setupPeerConnection();
+        });
+
+        this.peer.on('error', (err) => {
+          console.error('PeerJS Guest Error:', err);
+          this.showToast('ルームが見つからないか、接続に失敗しました。', 'error');
+          this.cancelLobby();
+        });
+      }
+
+      setupPeerConnection() {
+        this.conn.on('open', () => {
+          this.sound.playNotify();
+          this.mode = 'online';
+
+          document.getElementById('modeBadge').textContent = `🌐 通信対戦 (${this.isHost ? '先攻/ホスト' : '後攻/ゲスト'})`;
+          const statusBadge = document.getElementById('onlineStatusBadge');
+          statusBadge.classList.remove('hidden');
+          statusBadge.className = 'px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5';
+          document.getElementById('onlineStatusLabel').textContent = '接続完了';
+          document.getElementById('quickChatBar').classList.remove('hidden');
+
+          this.showToast('対戦相手と接続しました！ゲーム開始！', 'success');
+          this.resetGameState(0);
+          this.switchScreen('gameScreen');
+        });
+
+        this.conn.on('data', (data) => {
+          this.handlePeerData(data);
+        });
+
+        this.conn.on('close', () => {
+          this.handlePeerDisconnect();
+        });
+
+        this.conn.on('error', () => {
+          this.handlePeerDisconnect();
+        });
+      }
+
+      handlePeerData(data) {
+        if (!data || !data.type) return;
+
+        switch (data.type) {
+          case 'SELECT_PIECE':
+            this.executeSelectPiece(data.pieceId, false);
+            break;
+          case 'PLACE_PIECE':
+            this.executePlacePiece(data.cellIndex, false);
+            break;
+          case 'DECLARE_QUARTO':
+            this.executeDeclareQuarto(false);
+            break;
+          case 'EMOTE':
+            this.sound.playNotify();
+            this.showToast(`💬 相手: 「${data.text}」`, 'emote');
+            break;
+          case 'REMATCH_REQUEST':
+            this.rematchRequestedByPeer = true;
+            this.sound.playNotify();
+            if (this.rematchRequestedByMe) {
+              // 両者合意でリマッチ開始（先攻後攻を入れ替え）
+              const nextStarter = (this.currentPlayer === 0) ? 1 : 0;
+              this.sendPeerData({ type: 'REMATCH_START', starter: nextStarter });
+              this.resetGameState(nextStarter);
+              this.showToast('もう一戦を開始します！', 'success');
+            } else {
+              this.showToast('相手が「もう一戦」を希望しています！', 'info');
+              const btn = document.getElementById('rematchBtn');
+              btn.textContent = '🔄 承認してもう一戦！';
+            }
+            break;
+          case 'REMATCH_START':
+            this.resetGameState(data.starter);
+            this.showToast('もう一戦を開始します！', 'success');
+            break;
+        }
+      }
+
+      sendPeerData(payload) {
+        if (this.mode === 'online' && this.conn && this.conn.open) {
+          this.conn.send(payload);
+        }
+      }
+
+      handlePeerDisconnect() {
+        if (this.mode !== 'online') return;
+        const statusBadge = document.getElementById('onlineStatusBadge');
+        statusBadge.className = 'px-2.5 py-1 rounded-xl bg-rose-100 text-rose-800 text-xs font-bold flex items-center gap-1.5';
+        document.getElementById('onlineStatusLabel').textContent = '切断されました';
+        this.showToast('対戦相手との通信が切断されました。', 'error');
+      }
+
+      cancelLobby() {
+        this.cleanupPeer();
+        this.switchScreen('menuScreen');
+      }
+
+      cleanupPeer() {
+        if (this.conn) {
+          try { this.conn.close(); } catch (e) {}
+          this.conn = null;
+        }
+        if (this.peer) {
+          try { this.peer.destroy(); } catch (e) {}
+          this.peer = null;
+        }
+      }
+
+      copyRoomId() {
+        this.copyToClipboard(this.roomId, `ルームID「${this.roomId}」をコピーしました！`);
+      }
+
+      copyShareUrl() {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', this.roomId);
+        this.copyToClipboard(url.toString(), '招待URLをコピーしました！SNSやLINEで送れます');
+      }
+
+      copyToClipboard(text, successMsg) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          this.showToast(successMsg, 'success');
+        } catch (e) {
+          this.showToast('コピーに失敗しました', 'error');
+        }
+        document.body.removeChild(textarea);
+      }
+
+      sendEmote(text) {
+        this.sendPeerData({ type: 'EMOTE', text });
+        this.showToast(`📤 送信: 「${text}」`, 'info');
+      }
+
+      /* =================================================================
+         プレイヤーアクション & ターン進行
+      ================================================================= */
+      isMyTurnToAct() {
+        if (this.phase === 'GAME_OVER') return false;
+        if (this.mode === 'local') return true;
+        if (this.mode === 'cpu') return this.currentPlayer === 0;
+        if (this.mode === 'online') return this.currentPlayer === this.myPlayerIndex;
+        return false;
+      }
+
+      onPoolPieceClick(pieceId) {
+        if (!this.isMyTurnToAct()) return;
+        if (this.phase !== 'SELECT_PIECE') {
+          this.showToast('今は盤面の空きマスにコマを置く番です', 'info');
+          return;
+        }
+        if (this.board.includes(pieceId)) return;
+
+        this.executeSelectPiece(pieceId, true);
+      }
+
+      executeSelectPiece(pieceId, isLocalAction) {
+        this.sound.playWoodClick(1.15);
+        this.selectedPiece = pieceId;
+        this.phase = 'PLACE_PIECE';
+        // コマを渡すので手番が相手に移る
+        this.currentPlayer = 1 - this.currentPlayer;
+
+        if (isLocalAction && this.mode === 'online') {
+          this.sendPeerData({ type: 'SELECT_PIECE', pieceId });
+        }
+
+        this.renderAll();
+        this.checkCpuTurn();
+      }
+
+      onBoardCellClick(cellIndex) {
+        if (!this.isMyTurnToAct()) return;
+        if (this.phase !== 'PLACE_PIECE') {
+          this.showToast('先に相手に渡すコマを選んでください', 'info');
+          return;
+        }
+        if (this.board[cellIndex] !== null) return;
+
+        this.executePlacePiece(cellIndex, true);
+      }
+
+      executePlacePiece(cellIndex, isLocalAction) {
+        this.sound.playWoodClick(0.9);
+        this.board[cellIndex] = this.selectedPiece;
+        this.selectedPiece = null;
+
+        if (isLocalAction && this.mode === 'online') {
+          this.sendPeerData({ type: 'PLACE_PIECE', cellIndex });
+        }
+
+        // クアルト成立チェック
+        const winResult = this.evaluateBoardWin(this.board);
+        if (winResult && this.autoQuarto) {
+          this.finishGameWithWin(this.currentPlayer, winResult);
+          return;
+        }
+
+        // 16マスすべて埋まって引き分けの場合
+        if (!this.board.includes(null)) {
+          if (winResult) {
+            this.finishGameWithWin(this.currentPlayer, winResult);
+          } else {
+            this.finishGameWithDraw();
+          }
+          return;
+        }
+
+        // 次のフェーズ：置いたプレイヤーが「次に相手に渡すコマ」を選ぶ
+        this.phase = 'SELECT_PIECE';
+        this.renderAll();
+        this.checkCpuTurn();
+      }
+
+      declareQuarto() {
+        if (!this.isMyTurnToAct() || this.phase === 'GAME_OVER') return;
+        const winResult = this.evaluateBoardWin(this.board);
+        if (winResult) {
+          this.executeDeclareQuarto(true);
+        } else {
+          this.showToast('まだ4つ共通する特徴の列がありません！', 'error');
+        }
+      }
+
+      executeDeclareQuarto(isLocalAction) {
+        const winResult = this.evaluateBoardWin(this.board);
+        if (!winResult) return;
+        if (isLocalAction && this.mode === 'online') {
+          this.sendPeerData({ type: 'DECLARE_QUARTO' });
+        }
+        this.finishGameWithWin(this.currentPlayer, winResult);
+      }
+
+      /* =================================================================
+         クアルト勝利判定アルゴリズム（ビット演算による高速判定）
+      ================================================================= */
+      evaluateBoardWin(boardState) {
+        for (const line of this.WIN_LINES) {
+          const p0 = boardState[line[0]];
+          const p1 = boardState[line[1]];
+          const p2 = boardState[line[2]];
+          const p3 = boardState[line[3]];
+
+          if (p0 === null || p1 === null || p2 === null || p3 === null) continue;
+
+          // 全員が 1 を持つビット
+          const allOnes = p0 & p1 & p2 & p3;
+          // 全員が 0 を持つビット（下位4ビットマスク 0b1111 = 15）
+          const allZeros = (~p0 & ~p1 & ~p2 & ~p3) & 15;
+          const commonMask = allOnes | allZeros;
+
+          if (commonMask !== 0) {
+            const matchedAttrs = [];
+            if (allOnes & 1) matchedAttrs.push('すべて黒木');
+            if (allZeros & 1) matchedAttrs.push('すべて白木');
+            if (allOnes & 2) matchedAttrs.push('すべて高い');
+            if (allZeros & 2) matchedAttrs.push('すべて低い');
+            if (allOnes & 4) matchedAttrs.push('すべて四角');
+            if (allZeros & 4) matchedAttrs.push('すべて丸');
+            if (allOnes & 8) matchedAttrs.push('すべて穴あり');
+            if (allZeros & 8) matchedAttrs.push('すべて穴なし');
+
+            return { line, matchedAttrs };
+          }
+        }
+        return null;
+      }
+
+      finishGameWithWin(winnerIndex, winResult) {
+        this.phase = 'GAME_OVER';
+        this.winningLine = winResult.line;
+        this.winningAttributes = winResult.matchedAttrs;
+        this.sound.playWin();
+
+        this.renderAll();
+
+        const resultPanel = document.getElementById('resultPanel');
+        const headline = document.getElementById('resultHeadline');
+        const subtext = document.getElementById('resultSubtext');
+        const emoji = document.getElementById('resultEmoji');
+
+        let titleStr = '';
+        if (this.mode === 'local') {
+          titleStr = `クアルト！プレイヤー ${winnerIndex + 1} の勝利！`;
+          emoji.textContent = '🏆';
+        } else if (winnerIndex === this.myPlayerIndex) {
+          titleStr = 'クアルト！あなたの勝利です！';
+          emoji.textContent = '🎉';
+        } else {
+          titleStr = this.mode === 'cpu' ? 'クアルト！CPUの勝利...' : 'クアルト！相手の勝利...';
+          emoji.textContent = '🤖';
+        }
+
+        headline.textContent = titleStr;
+        subtext.textContent = `揃った特徴：【${winResult.matchedAttrs.join('】【')}】`;
+        resultPanel.classList.remove('hidden');
+      }
+
+      finishGameWithDraw() {
+        this.phase = 'GAME_OVER';
+        this.sound.playNotify();
+        this.renderAll();
+
+        const resultPanel = document.getElementById('resultPanel');
+        document.getElementById('resultEmoji').textContent = '🤝';
+        document.getElementById('resultHeadline').textContent = '引き分け（ドロー）！';
+        document.getElementById('resultSubtext').textContent = '16マスすべて埋まりましたが、クアルトは成立しませんでした。';
+        resultPanel.classList.remove('hidden');
+      }
+
+      requestRematch() {
+        this.sound.playWoodClick(1.1);
+        if (this.mode === 'cpu' || this.mode === 'local') {
+          // 先攻後攻を入れ替えて再戦
+          const nextStarter = Math.random() < 0.5 ? 0 : 1;
+          this.resetGameState(nextStarter);
+          return;
+        }
+
+        if (this.mode === 'online') {
+          this.rematchRequestedByMe = true;
+          const btn = document.getElementById('rematchBtn');
+          btn.disabled = true;
+          btn.classList.add('opacity-50');
+          document.getElementById('rematchStatusText').classList.remove('hidden');
+
+          if (this.rematchRequestedByPeer) {
+            const nextStarter = (this.myPlayerIndex === 0) ? 1 : 0;
+            this.sendPeerData({ type: 'REMATCH_START', starter: nextStarter });
+            this.resetGameState(nextStarter);
+          } else {
+            this.sendPeerData({ type: 'REMATCH_REQUEST' });
+          }
+        }
+      }
+
+      /* =================================================================
+         CPU 思考ルーチン (やさしい / ふつう / つよい)
+      ================================================================= */
+      checkCpuTurn() {
+        if (this.mode !== 'cpu' || this.phase === 'GAME_OVER') return;
+        if (this.currentPlayer !== 1) return;
+
+        this.cpuTimer = setTimeout(() => {
+          if (this.phase === 'PLACE_PIECE') {
+            const bestCell = this.computeCpuPlaceMove();
+            this.executePlacePiece(bestCell, false);
+          } else if (this.phase === 'SELECT_PIECE') {
+            const bestPiece = this.computeCpuSelectMove();
+            this.executeSelectPiece(bestPiece, false);
+          }
+        }, 650);
+      }
+
+      getEmptyCells(boardState) {
+        const empty = [];
+        for (let i = 0; i < 16; i++) {
+          if (boardState[i] === null) empty.push(i);
+        }
+        return empty;
+      }
+
+      getAvailablePieces(boardState, excludedPiece = null) {
+        const used = new Set(boardState.filter(x => x !== null));
+        if (excludedPiece !== null) used.add(excludedPiece);
+        const avail = [];
+        for (let id = 0; id < 16; id++) {
+          if (!used.has(id)) avail.push(id);
+        }
+        return avail;
+      }
+
+      // CPUの配置マス決定
+      computeCpuPlaceMove() {
+        const emptyCells = this.getEmptyCells(this.board);
+        const piece = this.selectedPiece;
+
+        // 1. 即勝ちできるマスがあれば最優先で置く（全難易度共通、ただしやさしいは50%で見逃す）
+        for (const cell of emptyCells) {
+          const testBoard = [...this.board];
+          testBoard[cell] = piece;
+          if (this.evaluateBoardWin(testBoard)) {
+            if (this.cpuLevel !== 'easy' || Math.random() < 0.5) {
+              return cell;
+            }
+          }
+        }
+
+        if (this.cpuLevel === 'easy') {
+          return emptyCells[Math.floor(Math.random() * emptyCells.length)];
+        }
+
+        // ふつう・つよい：各空きマスに置いた後、「相手に安全なコマを渡せるか」を評価
+        let bestScore = -Infinity;
+        let candidates = [];
+
+        for (const cell of emptyCells) {
+          const testBoard = [...this.board];
+          testBoard[cell] = piece;
+          const remainingPieces = this.getAvailablePieces(testBoard);
+
+          // このマスに置いた後、相手が即勝ちしないコマが何個残っているかカウント
+          let safePiecesCount = 0;
+          for (const nextP of remainingPieces) {
+            if (!this.canWinImmediately(testBoard, nextP)) {
+              safePiecesCount++;
+            }
+          }
+
+          // 中央4マスや角の戦略的ボーナス（つよいモード）
+          let positionalBonus = 0;
+          if (this.cpuLevel === 'hard') {
+            if ([5, 6, 9, 10].includes(cell)) positionalBonus += 0.3;
+            positionalBonus += this.evaluateBoardHeuristic(testBoard) * 0.2;
+          }
+
+          // 安全なコマが1つも残らない手（必敗手）は大きく減点
+          const score = (safePiecesCount === 0 && remainingPieces.length > 0 ? -100 : safePiecesCount * 2) + positionalBonus;
+
+          if (score > bestScore) {
+            bestScore = score;
+            candidates = [cell];
+          } else if (Math.abs(score - bestScore) < 0.01) {
+            candidates.push(cell);
+          }
+        }
+
+        return candidates[Math.floor(Math.random() * candidates.length)];
+      }
+
+      // CPUの「相手に渡すコマ」決定
+      computeCpuSelectMove() {
+        const available = this.getAvailablePieces(this.board);
+        if (available.length === 1) return available[0];
+
+        if (this.cpuLevel === 'easy') {
+          return available[Math.floor(Math.random() * available.length)];
+        }
+
+        // 相手が即勝ちしてしまう危険コマを除外
+        const safePieces = available.filter(p => !this.canWinImmediately(this.board, p));
+        const pool = safePieces.length > 0 ? safePieces : available;
+
+        if (this.cpuLevel === 'normal') {
+          return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        // つよい（Hard）：2手先評価（相手がどこに置いてもこちらに有利な盤面になりやすいコマを選ぶ）
+        let bestPiece = pool[0];
+        let bestMinOutcome = -Infinity;
+
+        for (const p of pool) {
+          const emptyCells = this.getEmptyCells(this.board);
+          let worstCaseForCpu = Infinity;
+
+          // 相手が取りうる最善の配置をシミュレート
+          const sampleCells = emptyCells.length > 8 ? emptyCells.slice(0, 8) : emptyCells;
+          for (const cell of sampleCells) {
+            const nextBoard = [...this.board];
+            nextBoard[cell] = p;
+            const nextAvail = this.getAvailablePieces(nextBoard);
+            // 次の自分のターンで即勝ちできるコマが残っているか
+            let winningOptions = 0;
+            for (const myNextP of nextAvail) {
+              if (this.canWinImmediately(nextBoard, myNextP)) winningOptions++;
+            }
+            const outcomeScore = winningOptions * 10 - this.evaluateBoardHeuristic(nextBoard);
+            if (outcomeScore < worstCaseForCpu) {
+              worstCaseForCpu = outcomeScore;
+            }
+          }
+
+          if (worstCaseForCpu > bestMinOutcome) {
+            bestMinOutcome = worstCaseForCpu;
+            bestPiece = p;
+          }
+        }
+
+        return bestPiece;
+      }
+
+      canWinImmediately(boardState, pieceId) {
+        for (let i = 0; i < 16; i++) {
+          if (boardState[i] === null) {
+            const copy = [...boardState];
+            copy[i] = pieceId;
+            if (this.evaluateBoardWin(copy)) return true;
+          }
+        }
+        return false;
+      }
+
+      // 盤面上の「リーチ（3つ共通属性＋1空きマス）」の数を数えるヒューリスティック関数
+      evaluateBoardHeuristic(boardState) {
+        let threats = 0;
+        for (const line of this.WIN_LINES) {
+          const pieces = line.map(idx => boardState[idx]).filter(p => p !== null);
+          if (pieces.length === 3) {
+            const allOnes = pieces[0] & pieces[1] & pieces[2];
+            const allZeros = (~pieces[0] & ~pieces[1] & ~pieces[2]) & 15;
+            if ((allOnes | allZeros) !== 0) threats++;
+          }
+        }
+        return threats;
+      }
+
+      /* =================================================================
+         UI レンダリング更新
+      ================================================================= */
+      renderAll() {
+        this.renderBoard();
+        this.renderActivePiece();
+        this.renderPiecePool();
+        this.renderTurnBanner();
+      }
+
+      renderBoard() {
+        const grid = document.getElementById('boardGrid');
+        grid.innerHTML = '';
+
+        const canPlaceNow = this.isMyTurnToAct() && this.phase === 'PLACE_PIECE';
+
+        for (let i = 0; i < 16; i++) {
+          const pieceId = this.board[i];
+          const isWinCell = this.winningLine && this.winningLine.includes(i);
+
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = `quarto-cell rounded-2xl flex items-center justify-center relative focus:outline-none ${
+            pieceId === null && canPlaceNow ? 'can-place cursor-pointer' : 'cursor-default'
+          } ${isWinCell ? 'winning-cell' : ''}`;
+
+          if (pieceId !== null) {
+            cell.innerHTML = `<div class="piece-pop">${this.renderPieceSVG(pieceId, 'w-12 h-12 sm:w-14 sm:h-14')}</div>`;
+            cell.title = this.getPieceAttributeLabels(pieceId).join(' / ');
+          } else if (canPlaceNow) {
+            cell.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-amber-300/30"></span>`;
+          }
+
+          cell.onclick = () => this.onBoardCellClick(i);
+          grid.appendChild(cell);
+        }
+      }
+
+      renderActivePiece() {
+        const slot = document.getElementById('activePieceSlot');
+        const title = document.getElementById('activePieceTitle');
+        const tags = document.getElementById('activePieceTags');
+
+        if (this.selectedPiece === null) {
+          slot.className = 'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-stone-100 border-2 border-dashed border-stone-300 flex items-center justify-center shrink-0';
+          slot.innerHTML = '<span class="text-xs text-stone-400 font-bold">EMPTY</span>';
+          title.textContent = 'コマ選択待ち';
+          tags.innerHTML = '<span class="text-xs text-stone-400">リストからコマが選ばれるとここに表示されます</span>';
+        } else {
+          slot.className = 'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-amber-100/80 border-2 border-amber-400 flex items-center justify-center shrink-0 shadow-inner';
+          slot.innerHTML = `<div class="piece-floating">${this.renderPieceSVG(this.selectedPiece, 'w-14 h-14 sm:w-16 sm:h-16')}</div>`;
+
+          const attrs = this.getPieceAttributeLabels(this.selectedPiece);
+          title.textContent = `選択中のコマ (#${this.selectedPiece + 1})`;
+          tags.innerHTML = attrs
+            .map(a => `<span class="px-2 py-0.5 rounded-md bg-amber-900/10 text-amber-950 text-xs font-bold">${a}</span>`)
+            .join('');
+        }
+      }
+
+      renderPiecePool() {
+        const poolGrid = document.getElementById('piecePoolGrid');
+        const hoverPreview = document.getElementById('hoverAttrPreview');
+        poolGrid.innerHTML = '';
+
+        const usedSet = new Set(this.board.filter(x => x !== null));
+        if (this.selectedPiece !== null) usedSet.add(this.selectedPiece);
+
+        const remainingCount = 16 - usedSet.size;
+        document.getElementById('remainingCountBadge').textContent = remainingCount;
+
+        const canSelectNow = this.isMyTurnToAct() && this.phase === 'SELECT_PIECE';
+
+        for (let id = 0; id < 16; id++) {
+          const isUsed = usedSet.has(id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+
+          if (isUsed) {
+            btn.className = 'aspect-square rounded-2xl bg-stone-100/60 border border-stone-200/60 flex items-center justify-center opacity-20 cursor-not-allowed';
+            btn.disabled = true;
+            btn.innerHTML = this.renderPieceSVG(id, 'w-9 h-9 sm:w-10 sm:h-10');
+          } else {
+            btn.className = `aspect-square rounded-2xl border transition flex items-center justify-center ${
+              canSelectNow
+                ? 'bg-amber-50/70 hover:bg-amber-100 hover:scale-105 active:scale-95 border-amber-300/80 shadow-xs cursor-pointer'
+                : 'bg-stone-50 border-stone-200 cursor-default'
+            }`;
+            btn.innerHTML = this.renderPieceSVG(id, 'w-10 h-10 sm:w-11 sm:h-11');
+
+            const labelStr = `[${this.getPieceAttributeLabels(id).join(' / ')}]`;
+            btn.title = labelStr;
+            btn.onmouseenter = () => { hoverPreview.textContent = labelStr; };
+            btn.onmouseleave = () => { hoverPreview.textContent = ''; };
+            btn.onclick = () => this.onPoolPieceClick(id);
+          }
+
+          poolGrid.appendChild(btn);
+        }
+      }
+
+      renderTurnBanner() {
+        const banner = document.getElementById('turnBanner');
+        const avatar = document.getElementById('turnAvatar');
+        const title = document.getElementById('turnTitle');
+        const instruction = document.getElementById('turnInstruction');
+        const declareBtn = document.getElementById('declareQuartoBtn');
+
+        // 手動クアルト宣言ボタンの表示制御
+        if (!this.autoQuarto && this.phase !== 'GAME_OVER' && this.isMyTurnToAct()) {
+          declareBtn.classList.remove('hidden');
+        } else {
+          declareBtn.classList.add('hidden');
+        }
+
+        if (this.phase === 'GAME_OVER') {
+          banner.className = 'rounded-2xl p-3 sm:p-4 shadow-md border bg-stone-200 border-stone-300 flex items-center justify-between';
+          avatar.textContent = '🏁';
+          avatar.className = 'w-10 h-10 rounded-2xl bg-stone-700 text-white font-black flex items-center justify-center text-lg shrink-0';
+          title.textContent = '対局終了';
+          instruction.textContent = '下のパネルから再戦またはメニューへ戻れます';
+          return;
+        }
+
+        const isMine = this.isMyTurnToAct();
+        let actorName = '';
+        if (this.mode === 'local') {
+          actorName = `プレイヤー ${this.currentPlayer + 1}`;
+          avatar.textContent = `P${this.currentPlayer + 1}`;
+        } else if (isMine) {
+          actorName = 'あなた';
+          avatar.textContent = '👤';
+        } else {
+          actorName = this.mode === 'cpu' ? 'CPU' : '対戦相手';
+          avatar.textContent = this.mode === 'cpu' ? '🤖' : '🌐';
+        }
+
+        if (isMine) {
+          banner.className = 'rounded-2xl p-3 sm:p-4 shadow-md border bg-amber-50 border-amber-400 flex flex-col sm:flex-row items-center justify-between gap-2';
+          avatar.className = 'w-10 h-10 rounded-2xl bg-amber-600 text-white font-black flex items-center justify-center text-lg shadow shrink-0';
+          title.textContent = `${actorName}の番です！`;
+          instruction.textContent = this.phase === 'SELECT_PIECE'
+            ? '👉 相手に渡すコマを1つ選んでください'
+            : '👉 受け取ったコマを盤面の空きマスに置いてください';
+        } else {
+          banner.className = 'rounded-2xl p-3 sm:p-4 shadow-sm border bg-stone-100 border-stone-300 flex flex-col sm:flex-row items-center justify-between gap-2';
+          avatar.className = 'w-10 h-10 rounded-2xl bg-stone-500 text-white font-black flex items-center justify-center text-lg shrink-0';
+          title.textContent = `${actorName}が考えています...`;
+          instruction.textContent = this.phase === 'SELECT_PIECE'
+            ? '相手があなたに渡すコマを選んでいます'
+            : '相手が盤面にコマを置いています';
+        }
+      }
+
+      /* =================================================================
+         画面遷移・モーダル・トースト通知ユーティリティ
+      ================================================================= */
+      switchScreen(screenId) {
+        ['menuScreen', 'lobbyScreen', 'gameScreen'].forEach(id => {
+          document.getElementById(id).classList.add('hidden');
+        });
+        document.getElementById(screenId).classList.remove('hidden');
+      }
+
+      toggleSound() {
+        this.sound.muted = !this.sound.muted;
+        document.getElementById('soundIcon').textContent = this.sound.muted ? '🔇' : '🔊';
+        if (!this.sound.muted) this.sound.playWoodClick(1.2);
+      }
+
+      toggleAutoQuarto(checked) {
+        this.autoQuarto = checked;
+        this.showToast(checked ? '自動クアルト判定をONにしました' : '手動「クアルト宣言」モードにしました', 'info');
+      }
+
+      openRulesModal() {
+        document.getElementById('rulesModal').classList.remove('hidden');
+      }
+
+      closeRulesModal() {
+        document.getElementById('rulesModal').classList.add('hidden');
+      }
+
+      returnToMenuConfirm() {
+        const gameScreen = document.getElementById('gameScreen');
+        if (gameScreen.classList.contains('hidden')) {
+          this.returnToMenu();
+          return;
+        }
+        const modal = document.getElementById('confirmModal');
+        modal.classList.remove('hidden');
+        document.getElementById('confirmCancelBtn').onclick = () => modal.classList.add('hidden');
+        document.getElementById('confirmOkBtn').onclick = () => {
+          modal.classList.add('hidden');
+          this.returnToMenu();
+        };
+      }
+
+      returnToMenu() {
+        if (this.cpuTimer) clearTimeout(this.cpuTimer);
+        this.cleanupPeer();
+        this.mode = null;
+        this.switchScreen('menuScreen');
+      }
+
+      showToast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+
+        const colors = {
+          info: 'bg-[#3e2723] text-amber-50 border-amber-500/40',
+          success: 'bg-emerald-800 text-white border-emerald-400/50',
+          error: 'bg-rose-800 text-white border-rose-400/50',
+          emote: 'bg-sky-900 text-white border-sky-400/60'
+        };
+
+        toast.className = `toast-anim px-4 py-3 rounded-2xl shadow-xl border text-xs sm:text-sm font-bold pointer-events-auto ${colors[type] || colors.info}`;
+        toast.textContent = message;
+
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.3s ease';
+          setTimeout(() => toast.remove(), 300);
+        }, 3200);
+      }
+    }
+
+    // アプリケーション起動
+    const app = new QuartoApp();
+  </script>
+</body>
+</html>
